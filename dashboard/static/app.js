@@ -257,7 +257,7 @@ function creditsStatus(a) {
   return creditsErrors.has(a.id) && creditsOpen!==a.id ? `<div class="fast-usage error credits-status" role="status">${creditsError(a.id)}</div>` : '';
 }
 function creditsOtherReady(id) {
-  return current?.gateway.accounts.some(a=>a.id!==id && !a.disabled && a.availability?.state==='ready');
+  return current?.gateway.accounts.some(a=>a.id!==id && !a.disabled && ['ready','on_credits'].includes(a.availability?.state));
 }
 function creditsClose(focus=false) {
   const id=creditsOpen;if(id===null)return;
@@ -450,7 +450,7 @@ function reserveCardRows() {
 }
 // Gateway availability on Codex and other providers: a disabled account is neutral; anything short of ready needs attention.
 function availabilityTone(a, label) {
-  return label==='Ready to route' ? 'ok' : a.disabled && !['Status stale','Disable unconfirmed'].includes(label) ? '' : 'warn';
+  return ['Ready to route','On credits'].includes(label) ? 'ok' : a.disabled && !['Status stale','Disable unconfirmed'].includes(label) ? '' : 'warn';
 }
 const hasRuntimeId = value => value!=null && String(value).trim()!=='';
 function providerAccount(provider, id, email, key) {
@@ -1038,7 +1038,7 @@ function availabilityLabel(account, gateway) {
   if (failed || !gateway.online || !Number.isFinite(checked) || Date.now()-checked>180000) return 'Status stale';
   if (account.access_state==='disable_unconfirmed') return 'Disable unconfirmed';
   if (account.disabled && account.access_reason) return account.access_reason;
-  const labels = {ready:'Ready to route', quota_exhausted:'Quota exhausted', rate_limited:'Temporary rate limit', provider_unavailable:'Provider temporarily unavailable', auth_required:'Sign in required', disabled:'Disabled', unknown:'Status unknown'};
+  const labels = {ready:'Ready to route', on_credits:'On credits', quota_exhausted:'Quota exhausted', rate_limited:'Temporary rate limit', provider_unavailable:'Provider temporarily unavailable', auth_required:'Sign in required', disabled:'Disabled', unknown:'Status unknown'};
   const a = account.availability || {};
   return (labels[a.state] || 'Status unknown') + (a.scope==='model' ? ' · model cooldown' : '');
 }
@@ -1605,7 +1605,7 @@ function reconcileAccess(gateway, previous=null, generation=null) {
     const session=signinView(a).session;
     if(session)handles.add(session.handle);
     const old=previous?.accounts?.find(other=>other.id===a.id);
-    const anotherReady=accounts.some(other=>other.id!==a.id && other.active && !other.disabled && other.availability?.state==='ready');
+    const anotherReady=accounts.some(other=>other.id!==a.id && !other.disabled && (other.availability?.state==='on_credits' || other.active && other.availability?.state==='ready'));
     if(routeConfirm.has(a.id) && (routeConfirm.get(a.id)===null || generation>routeConfirm.get(a.id)) &&
         (accessBlocked(gateway) || signinNeeded(a) || a.disabled ||
         anotherReady || previous && JSON.stringify(old)!==JSON.stringify(a)))routeConfirm.delete(a.id);
@@ -1700,7 +1700,7 @@ async function copySignin(id) {
 }
 async function saveAccountRouting(id, enabled, confirmed=false) {
   const a=accountFor(id);if(!a || accessBlocked(current.gateway) || signinNeeded(a) || routePending.has(id))return;
-  const others=current.gateway.accounts.some(b=>b.id!==id&&!b.disabled&&b.availability?.state==='ready');
+  const others=current.gateway.accounts.some(b=>b.id!==id&&!b.disabled&&['ready','on_credits'].includes(b.availability?.state));
   if(!enabled&&!confirmed&&!a.disabled&&!a.credit_spending?.paused&&!others) {confirmRouting(a);accessNextFocus=id+':keep';renderAccounts(current.gateway);return;}
   routeConfirm.delete(id);routeErrors.delete(id);accessFocus=id+':route';
   routePending.add(id);renderAccounts(current.gateway);
@@ -2347,7 +2347,7 @@ function hideHealth(focus=false) {
 // Sections grow in proportion to their account count, so every card on a line gets the same width (see .gateway in style.css).
 function sectionSize(section, count) { section.style.setProperty?.('--n',String(Math.max(1,count))); }
 function providerStatus(p, gateway) {
-  const checked=Date.parse(gateway.checked_at), ready=p.accounts.filter(a=>!a.disabled && a.availability?.state==='ready').length;
+  const checked=Date.parse(gateway.checked_at), ready=p.accounts.filter(a=>!a.disabled && ['ready','on_credits'].includes(a.availability?.state)).length;
   const [tone,text]=failed || gateway.online!==true || !Number.isFinite(checked) || Date.now()-checked>180000 ? ['warn','Status unavailable · checking']
     : ready===p.accounts.length ? ['ok','All accounts ready'] : !ready ? ['down','No accounts ready']
     : ['warn',ready===1 ? 'One account ready' : `${ready} of ${p.accounts.length} ready`];
@@ -2361,7 +2361,7 @@ function lastRequest(epoch) {
 // "Use for routing" on other providers turns the gateway's disabled flag off and on; turning off the last ready account asks first.
 const genericRoutePending=new Set(), genericRouteConfirm=new Set(), genericRouteErrors=new Map();
 let genericNextFocus='';
-const accountReady = a => !a.disabled && a.availability?.state==='ready';
+const accountReady = a => !a.disabled && ['ready','on_credits'].includes(a.availability?.state);
 function genericRoutingRow(p, a, gateway, attrs='') {
   if(typeof a.routing_enabled!=='boolean')return '';
   const id=p.id+':'+a.key, input=`generic-route-${p.id}-${a.key}`, pending=genericRoutePending.has(id), required=a.availability?.state==='auth_required';

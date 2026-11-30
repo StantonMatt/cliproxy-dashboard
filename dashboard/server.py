@@ -1024,7 +1024,7 @@ class GatewayState:
                 account = fetch_account(record, call=call, cache=cache, credit_spending=credit_spending)
                 if credit_spending is not None:
                     credit_spending.project(record, account)
-                if account.get('availability', {}).get('state') == 'ready':
+                if account.get('availability', {}).get('state') in ('ready', 'on_credits'):
                     return True
             return False
         if provider == 'claude':
@@ -1147,7 +1147,9 @@ class GatewayState:
                 for file, account in zip(files, accounts):
                     self.credit_spending.project(file, account)
                 deadline.timeout(LOCK_WAIT_SECONDS)
-                ready = {a['id'] for a in accounts if a.get('active') and a.get('availability', {}).get('state') == 'ready'}
+                ready = {a['id'] for a in accounts if not a.get('disabled')
+                         and (a.get('availability', {}).get('state') == 'on_credits'
+                              or a.get('active') and a.get('availability', {}).get('state') == 'ready')}
                 if not ready - {account_id}:
                     raise signin.AccessError('last_ready')
             # Re-read after usage checks; a replacement must never receive this PATCH.
