@@ -35,7 +35,8 @@ test('confirmed Claude tier and extra-usage off are visible without inventing a 
   const h=harness(), a=h.data.watch_accounts[0];
   a.plan='Ultra';a.subscription={subscription_status:'active',state:'ok',entitled:true,
     current:true,checked_at:a.checked_at,usage_multiplier:20};
-  assert.match(h.c.subscriptionHtml(a),/>Ultra · 20×<svg/);
+  assert.match(h.c.subscriptionHtml(a),/>Ultra · 10×<svg/);
+  assert.match(h.c.subscriptionHtml({...a,plan:"Max",subscription:{...a.subscription,usage_multiplier:5}}),/>Max · 5×<svg/);
   a.extra_usage={enabled:false,used:0,currency:'USD',disabled_reason:'out_of_credits'};
   const extra=h.c.extraUsageHtml(a);
   assert.match(extra,/Extra usage<\/span><strong[^>]*>Off<\/strong>/);

@@ -855,7 +855,8 @@ function subscriptionHtml(a) {
   const status=payment?'Payment due':ended?'Subscription ended':{active:'Active',trialing:'Trial',paused:'Subscription paused'}[s.subscription_status] || 'Subscription unknown';
   const change=s.plan_change, changeAge=Date.now()-Date.parse(change?.checked_at);
   const changed=change && claudePlanName(change.previous)!==claudePlanName(change.current) && changeAge>=0 && changeAge<86400000 ? ` · Plan changed: ${claudePlanName(change.previous)} → ${claudePlanName(change.current)}` : '';
-  const multiplier=[5,20].includes(s.usage_multiplier) ? ` · ${s.usage_multiplier}×` : '';
+  // The badge gives the weekly allowance in Pros: Max is 5×; Ultra's tier says 20×, but that was its 5-hour window, and its week is 10×.
+  const weekly={5:5,20:10}[s.usage_multiplier], multiplier=weekly ? ` · ${weekly}×` : '';
   const text=payment || ended || status==='Subscription paused' || !plan ? status : plan+multiplier, state=`${status}${current?'':' · last known'}`;
   const action=payment?'Pay':ended?'Renew':'Billing';
   const title=`${plan ? plan+' · ' : ''}${state}${changed} · ${s.checked_at ? 'As of '+dateTime(s.checked_at) : 'Profile not verified'}${s.error ? ' · Profile refresh unavailable' : ''} · ${payment || ended ? action+' in' : 'Open'} Claude billing`;
