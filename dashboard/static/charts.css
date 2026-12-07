@@ -411,7 +411,7 @@ svg.rc-thumb{display:block;width:100%;height:100%}
 .rc-legend .legend-group b{font-weight:600;color:var(--faint)}
 @media(max-width:490px){.rc-legend{gap:8px 20px;font-size:11px}.rc-legend .rc-lgi>span{max-width:100%}}
 .rc-note-meta.err{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.rc-legend .legend-group.codex b{color:var(--codex)}
+.rc-legend .legend-group.codex b{color:var(--codex-ink)}
 .rc-legend .legend-group.claude b{color:var(--claude)}
 .rc-legend .legend-group.xai b{color:var(--xai)}
 .rc-legend .legend-group.gemini b{color:var(--gemini)}
