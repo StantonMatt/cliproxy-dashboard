@@ -146,7 +146,8 @@ function findAccount(ctx, provider, id) {
   return null;
 }
 // Models take their family's shades in first-seen order, four per family; the rest fold into "Other models". Failure
-// reasons take danger, amber, blue-3, xai-2, then faint. Both are assigned once per session so a colour follows its entity.
+// reasons take danger, amber, blue-3, then Codex's mid grey (codex-2), then faint. Both are assigned once per session so a
+// colour follows its entity.
 const MODEL_SHADES = new Map(), FAIL_SHADES = [];
 const SHADE = ['', '-2', '-3', '-4'];
 function modelColor(accent, model) {
@@ -155,7 +156,7 @@ function modelColor(accent, model) {
   if (i < 0 && list.length < 4) { list.push(model); i = list.length - 1; }
   return i < 0 ? null : `var(--${accent === 'other' ? 'blue' : accent}${SHADE[i]})`;
 }
-const FAIL_COLORS = ['var(--danger)', 'var(--amber)', 'var(--blue-3)', 'var(--xai-2)'];
+const FAIL_COLORS = ['var(--danger)', 'var(--amber)', 'var(--blue-3)', 'var(--codex-2)'];
 function failColor(kind) {
   let i = FAIL_SHADES.indexOf(kind);
   if (i < 0) { FAIL_SHADES.push(kind); i = FAIL_SHADES.length - 1; }

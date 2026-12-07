@@ -18,6 +18,60 @@ for(const g of ['codex','claude']){
   assert.ok(css.includes(`[data-theme=light] .account-card.${g}-card,[data-theme=light] tbody tr.${g}-row{--surface:`),g);
 }
 
+// Provider accents follow Artificial Analysis's creator colours: light theme uses them as is where they read on white
+// (Gemini one step darker so it reads on its tinted card, Kimi deeper so it stays apart from Meta), dark theme lifts them.
+{
+  const tokens=theme=>{
+    const out={};
+    const blocks=[...css.matchAll(/(?:^|[}\s]):root\{([^}]*)\}/g)].map(m=>m[1]);
+    if(theme==='light')blocks.push(...[...css.matchAll(/(?:^|[}\s])\[data-theme=light\]\{([^}]*)\}/g)].map(m=>m[1]));
+    for(const b of blocks)for(const [,k,v] of b.matchAll(/--([\w-]+):(#[0-9a-f]{6}|#[0-9a-f]{3})\b/g))out[k]=v;
+    return out;
+  };
+  const hex=h=>{h=h.slice(1);if(h.length===3)h=[...h].map(c=>c+c).join('');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);};
+  const lin=c=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+  const lum=h=>{const [r,g,b]=hex(h).map(lin);return .2126*r+.7152*g+.0722*b;};
+  const contrast=(a,b)=>{const x=lum(a),y=lum(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+  const oklab=h=>{const [r,g,b]=hex(h).map(lin);
+    const l=Math.cbrt(.4122214708*r+.5363325363*g+.0514459929*b),m=Math.cbrt(.2119034982*r+.6806995451*g+.1073969566*b),s=Math.cbrt(.0883024619*r+.2817188376*g+.6299787005*b);
+    return [.2104542553*l+.793617785*m-.0040720468*s,1.9779984951*l-2.428592205*m+.4505937099*s,.0259040371*l+.7827717662*m-.808675766*s];};
+  // Perceptual distance (OKLab, x100): about 10 is clearly different side by side.
+  const distance=(a,b)=>{const x=oklab(a),y=oklab(b);return 100*Math.hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2]);};
+  const mixHex=(a,p,b)=>'#'+hex(a).map((v,i)=>Math.round((v*p+hex(b)[i]*(1-p))*255).toString(16).padStart(2,'0')).join('');
+  const dark=tokens('dark'),light=tokens('light');
+  for(const [name,value] of Object.entries({codex:'#1f1f1f',claude:'#cc785c',xai:'#736cd3',meta:'#0089f4'}))assert.equal(light[name],value,name);
+  assert.equal(dark.kimi,'#047afe');
+  // Antigravity is Google's, so it shares Gemini's green.
+  for(const t of [dark,light])for(const k of ['','-2'])assert.equal(t['antigravity'+k],t['gemini'+k],'antigravity'+k);
+  // Card surfaces: Codex, Claude and xAI set theirs; the others tint a fixed base with their accent.
+  const own=(theme,g)=>{
+    const sel=theme==='light' ? `[data-theme=light] .account-card.${g}-card,[data-theme=light] tbody tr.${g}-row{` : `.account-card.${g}-card,tbody tr.${g}-row{`;
+    const at=css.indexOf(sel);return at<0 ? null : /--surface:(#[0-9a-f]{6})/.exec(css.slice(at,css.indexOf('}',at)))?.[1];
+  };
+  const tint=/\{--surface:color-mix\(in srgb,var\(--accent\) ([\d.]+)%,(#[0-9a-f]{3,6})\)/g, [darkTint,lightTint]=[...css.matchAll(tint)].map(m=>[+m[1]/100,m[2]]);
+  assert.ok(darkTint&&lightTint,'generic card tints');
+  for(const [theme,t,page,generic] of [['dark',dark,dark.surface,darkTint],['light',light,light.surface,lightTint]]){
+    for(const g of ['codex','claude','xai','gemini','meta','kimi','antigravity','devin','compat']){
+      const card=own(theme,g) || mixHex(t[g],generic[0],generic[1]);
+      // Quota figures sit on the card and chart marks on the page: both need 3:1.
+      assert.ok(contrast(t[g],card)>=3,`${theme} ${g} ${t[g]} on card ${card}: ${contrast(t[g],card).toFixed(2)}`);
+      assert.ok(contrast(t[g],page)>=3,`${theme} ${g} ${t[g]} on page: ${contrast(t[g],page).toFixed(2)}`);
+      assert.ok(contrast(t[`${g}-2`] || t[g],page)>=3,`${theme} ${g}-2 on page`);
+    }
+    // Codex is grey in both themes: its four chart shades stay apart from each other and from the page's muted and faint
+    // greys, which axes, the crosshair and "Other models" use. Dark faint sits at the 3:1 lightness, so a grey ramp that
+    // keeps every shade at 3:1 (each is a model's line) can hold only about 7 from it.
+    const codex=['codex','codex-2','codex-3','codex-4'].map(k=>t[k]);
+    codex.forEach((a,i)=>{
+      for(const b of codex.slice(i+1))assert.ok(distance(a,b)>=9,`${theme} codex shades ${a} ${b}: ${distance(a,b).toFixed(1)}`);
+      for(const k of ['muted','faint'])assert.ok(distance(a,t[k])>=7,`${theme} ${a} vs ${k}: ${distance(a,t[k]).toFixed(1)}`);
+      if(theme==='dark')assert.ok(contrast(a,page)>=3,`dark ${a} on page: ${contrast(a,page).toFixed(2)}`);
+    });
+    assert.ok(distance(t.codex,t.xai)>=25,`${theme} Codex and xAI apart`);
+    assert.ok(distance(t.meta,t.kimi)>=12,`${theme} Meta and Kimi apart: ${distance(t.meta,t.kimi).toFixed(1)}`);
+  }
+}
+
 const elements=new Map();
 function element(id){
   return {id,hidden:false,disabled:false,value:'',textContent:'',innerHTML:'',className:'',title:'',checked:false,style:{},
