@@ -141,9 +141,10 @@ function usageProviders(u) {
   return u?.providers || {codex:u || {}, ...(u?.claude ? {claude:u.claude} : {})};
 }
 function providerName(id) { return providerData().find(p=>p.id===id)?.name || id; }
-// Each known provider has its mark and colour theme (style.css): Codex violet, Claude terracotta, Grok black, Gemini green,
-// Meta blue, Antigravity rose, Kimi cyan, Devin teal and OpenAI-compatible APIs slate. Any other provider takes the
-// page's navy and blue with its initial.
+// Each known provider has its mark and colour theme (style.css), after Artificial Analysis's creator colours where it has
+// one: Codex near-black (off-white in dark), Claude terracotta, Grok violet, Gemini and Antigravity Google green, Meta
+// blue and Kimi a deeper blue; Devin teal and OpenAI-compatible APIs slate are our own. Any other provider takes the page's
+// navy and blue with its initial.
 const providerMarks = {codex:'openai', claude:'claude', xai:'xai', gemini:'gemini', meta:'meta', antigravity:'antigravity', kimi:'kimi', devin:'devin', compat:'compat'};
 const providerAliases = {'kimi-ai':'kimi', 'openai-compatibility':'compat'};
 // API-key catalog entries ("claude-api-key") take the mark of the provider they add to.
