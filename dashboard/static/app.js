@@ -142,10 +142,10 @@ function usageProviders(u) {
 }
 function providerName(id) { return providerData().find(p=>p.id===id)?.name || id; }
 // Each known provider has its mark and colour theme (style.css), after Artificial Analysis's creator colours where it has
-// one: Codex black, Claude terracotta, Grok violet, Gemini and Antigravity Google green, Meta
+// one: Codex black, Claude terracotta, Grok violet, Gemini Google green, Meta
 // blue and Kimi a deeper blue; Devin teal and OpenAI-compatible APIs slate are our own. Any other provider takes the page's
 // navy and blue with its initial.
-const providerMarks = {codex:'openai', claude:'claude', xai:'xai', gemini:'gemini', meta:'meta', antigravity:'antigravity', kimi:'kimi', devin:'devin', compat:'compat'};
+const providerMarks = {codex:'openai', claude:'claude', xai:'xai', gemini:'gemini', meta:'meta', kimi:'kimi', devin:'devin', compat:'compat'};
 const providerAliases = {'kimi-ai':'kimi', 'openai-compatibility':'compat'};
 // API-key catalog entries ("claude-api-key") take the mark of the provider they add to.
 function providerAccent(p) {
@@ -2414,22 +2414,8 @@ function genericRoutingRow(p, a, gateway, attrs='') {
 }
 // Usage windows a provider reports through the gateway (Grok's billing credits). The first is the headline; a window
 // whose reset has passed reads "—" until the next read. Bare period labels ("Monthly") are credit windows.
-function quotaWindowsForCard(a) {
-  const windows=(Array.isArray(a.windows) ? a.windows : []).filter(w=>Number.isFinite(w?.used_pct ?? w?.used));
-  if(a.provider!=='antigravity')return windows;
-  // Google documents one shared Gemini quota. Collapse matching observations
-  // from that pool, retaining different values, reset times or measurements.
-  // https://antigravity.google/blog/changes-to-antigravity-plans/
-  const gemini=w=>w.kind==='model_quota' && typeof w.model==='string' && w.model.startsWith('gemini-');
-  const first=windows.find(gemini);
-  if(!first || !Number.isFinite(first.resets_at) || !Number.isFinite(Date.parse(first.measured_at)))return windows;
-  const shared=new Set(windows.filter(w=>gemini(w) && (w.used_pct ?? w.used)===(first.used_pct ?? first.used)
-    && w.resets_at===first.resets_at && w.measured_at===first.measured_at));
-  if(shared.size<2)return windows;
-  return windows.filter(w=>w===first || !shared.has(w)).map(w=>w===first ? {...w,label:'Gemini · shared quota'} : w);
-}
 function genericUsage(a, now=Date.now()) {
-  const windows=quotaWindowsForCard(a).map(w=>{
+  const windows=(Array.isArray(a.windows) ? a.windows : []).filter(w=>Number.isFinite(w?.used_pct ?? w?.used)).map(w=>{
     const used=Math.min(100,Math.max(0,w.used_pct ?? w.used)), due=Number.isFinite(w.resets_at) && w.resets_at*1000<=now;
     return {...w,used:due ? null : used,remaining:due ? null : 100-used};
   });
@@ -2444,13 +2430,6 @@ function endpointHost(value) {
   if(typeof value!=='string' || !value)return '';
   try { return new URL(value).host || value; } catch (_) { return value; }
 }
-function providerCreditsHtml(a) {
-  const s=a.subscription, credit=s?.ai_credits;
-  if(credit?.credit_type!=='GOOGLE_ONE_AI' || !Number.isFinite(credit.balance) || credit.balance<0)return '';
-  const age=Date.now()-Date.parse(s.checked_at), stale=!s.current || !Number.isFinite(age) || age<0 || age>900000;
-  const title='Google-reported AI credits'+(s.checked_at ? ' · As of '+dateTime(s.checked_at) : '');
-  return `<div class="reset-block" title="${esc(title)}"><span>AI credits${stale ? ' · last known' : ''}</span><strong>${esc(number(credit.balance))}</strong></div>`;
-}
 // Providers without allowance data: today's requests are the headline. With usage windows, "% remaining" leads instead.
 // API-key accounts use the same card; they never sign in, and show their endpoint instead. A provider that reports no
 // renewal date gets a Renews spot the user fills in (success today is in the section header), and no plan a badge they set.
@@ -2458,9 +2437,7 @@ function genericCard(p, a, gateway) {
   const t=a.today || {}, requests=t.requests ?? a.requests ?? 0, name=accountLabel(a), u=genericUsage(a), key=isKeyAccount(a);
   const rejected=a.availability?.state==='auth_required' && !a.disabled, signin=rejected && !key, reauth=signin && accountActions() && !!addProvider(p.id);
   const badge=a.plan || (key && !/\bapi key\b/i.test(name) ? 'API key' : ''), host=key ? endpointHost(a.base_url) : '';
-  const googlePlan=p.id==='antigravity' && !key && a.plan_source==='provider' && a.subscription?.plan===a.plan;
-  const profileAge=Date.now()-Date.parse(a.subscription?.checked_at);
-  const planTitle=googlePlan ? 'Reported by Google'+(!a.subscription.current || !Number.isFinite(profileAge) || profileAge<0 || profileAge>900000 ? ' · last known' : '')+(a.subscription.checked_at ? ' · As of '+dateTime(a.subscription.checked_at) : '') : a.plan && a.plan_source==='user' ? 'Set by you' : '';
+  const planTitle=a.plan && a.plan_source==='user' ? 'Set by you' : '';
   const renews=!key && (a.billing_editable?.renewal===true || !!a.billing?.renewal_date) ? renewalHtml(a,true) : '';
   const focus=part=>`data-access-focus="${esc(p.id+':'+a.key+':'+part)}"`;
   const until=a.availability?.retry_at && !failed && gateway.online && ['quota_exhausted','rate_limited','provider_unavailable'].includes(a.availability.state);
@@ -2473,19 +2450,19 @@ function genericCard(p, a, gateway) {
   const paced=!!u && !u.stale && !a.disabled && !rejected && !failed && gateway.online!==false, pacing=paced ? windowPace(u.w,remaining) : null;
   const f=u ? forecast(u.w,remaining,paced) : null;
   const hero=u ? `<div class="account-hero"><div class="quota-label">${esc(u.label)}${u.stale ? ' · last known' : ''}</div>
-      <div class="quota-value">${remaining==null ? '—' : esc(p.id==='antigravity' ? percent(remaining).replace('%','') : number(Math.round(remaining)))+'<span class="percent">%</span>'}<span class="remaining-word">remaining</span></div>
-      <div class="quota-track${pacing ? ' has-pace' : ''}" role="progressbar" aria-label="${esc(name)} ${esc(u.label)} remaining" aria-valuemin="0" aria-valuemax="100" ${remaining==null ? '' : `aria-valuenow="${p.id==='antigravity' ? remaining : Math.round(remaining)}"`}${paceValueText(pacing,remaining,f)}${heroTitle(f,pacing)}><span style="width:${remaining ?? 0}%"></span>${paceBar(pacing)}</div>
+      <div class="quota-value">${remaining==null ? '—' : esc(number(Math.round(remaining)))+'<span class="percent">%</span>'}<span class="remaining-word">remaining</span></div>
+      <div class="quota-track${pacing ? ' has-pace' : ''}" role="progressbar" aria-label="${esc(name)} ${esc(u.label)} remaining" aria-valuemin="0" aria-valuemax="100" ${remaining==null ? '' : `aria-valuenow="${Math.round(remaining)}"`}${paceValueText(pacing,remaining,f)}${heroTitle(f,pacing)}><span style="width:${remaining ?? 0}%"></span>${paceBar(pacing)}</div>
       <div class="quota-used"${heroTitle(f,pacing)}>${f?.long ? forecastHtml(f) : `<span class="requests-today">${esc(number(requests))} ${requests===1 ? 'request' : 'requests'} today</span>`}<span class="used-figure">${u.w.used==null ? 'Waiting for usage data' : esc(percent(u.w.used))+' used'}</span>${footReset(u.w)}</div></div>`
     : `<div class="account-hero"><div class="quota-label">Requests today</div>
       <div class="quota-value">${esc(number(requests))}<span class="remaining-word">${success==null ? '' : esc(success)+' success'}</span></div></div>`;
   const facts=u ? `<div class="reset-block allowance-reset"><span>${u.credits ? 'Credits reset' : 'Resets'}</span><strong class="countdown" data-reset="${u.w.resets_at || ''}" title="${u.w.resets_at ? esc(dateTime(u.w.resets_at*1000)) : ''}">${countdown(u.w.resets_at)}</strong></div>${renews || `<div class="reset-block"><span>Success today</span><strong>${esc(success ?? '—')}</strong></div>`}`
     : `<div class="reset-block"><span>Last request</span><strong>${esc(lastRequest(t.last_request_at))}</strong></div>${renews}${host ? `<div class="reset-block endpoint"><span>Endpoint</span><strong title="${esc(a.base_url)}">${esc(host)}</strong></div>` : ''}`;
   return `<article class="account-card generic-card ${providerAccent(p)}-card${a.disabled || rejected ? ' is-off' : ''}" data-provider="${esc(p.id)}" data-account-key="${esc(a.key)}"${key && a.auth_index ? ` data-auth-index="${esc(a.auth_index)}"` : ''}>
-      <div class="account-top"><div class="account-identity"><div class="account-name"><span title="${esc(name)}">${esc(shortName(name))}</span></div></div>${planBadge(badge,{href:googlePlan ? 'https://one.google.com/' : '',title:planTitle})}${cardMenuButton(p.id,a,name,focus('menu'))}</div>
+      <div class="account-top"><div class="account-identity"><div class="account-name"><span title="${esc(name)}">${esc(shortName(name))}</span></div></div>${planBadge(badge,{title:planTitle})}${cardMenuButton(p.id,a,name,focus('menu'))}</div>
       <div class="account-body">${hero}
       <div class="account-side">${u?.others.length ? `<div class="limit-rows">${u.others.map(w=>limitRow(w.label || 'Usage window',w,false,paced,a.fresh_until)).join('')}</div>` : ''}
       ${signin ? `<div class="account-access critical"><div class="account-access-row"><span>${icon('alert')}Sign in required</span>${reauth ? `<button type="button" class="resets-button" id="${esc(`signin-${p.id}-${a.key}`)}" data-add-provider="${esc(p.id)}" data-add-key="${esc(a.key)}" aria-haspopup="dialog">Sign in</button>` : ''}</div></div>` : ''}
-      <div class="account-bottom"><div class="account-dates">${facts}${p.id==='antigravity' && !key ? providerCreditsHtml(a) : ''}</div>${signin ? '' : statePill(shown,tone,u ? state+' · '+u.freshness : state,usageRefreshButton(p.id,a,name),`${p.id}-${a.key}${key && a.auth_index ? '-'+a.auth_index : ''}`,focus('state'))}</div>
+      <div class="account-bottom"><div class="account-dates">${facts}</div>${signin ? '' : statePill(shown,tone,u ? state+' · '+u.freshness : state,usageRefreshButton(p.id,a,name),`${p.id}-${a.key}${key && a.auth_index ? '-'+a.auth_index : ''}`,focus('state'))}</div>
       ${signin ? '' : usageRefreshNote(p.id,a)}${genericRoutingRow(p,a,gateway,key ? focus('route')+' ' : '') || reservedRoute}</div></div>
     </article>`;
 }

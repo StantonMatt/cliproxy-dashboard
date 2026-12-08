@@ -39,7 +39,7 @@ EXPECTED = {
     'allow-remote': False, 'disable-control-panel': True, 'disable-auto-update-panel': True,
     'usage-statistics-enabled': False, 'request-retry': 0, 'max-retry-credentials': 2,
     'max-retry-interval': 0, 'disable-cooling': True, 'save-cooldown-status': True,
-    'force-model-prefix': True, 'antigravity-credits': True, 'strategy': 'round-robin',
+    'force-model-prefix': True, 'strategy': 'round-robin',
     'session-affinity': True, 'session-affinity-ttl': '1h', 'session-affinity-subagents': True,
     'secret-key': yaml.safe_load(SOURCES[0][1])['remote-management']['secret-key'],
 }
@@ -173,8 +173,7 @@ class GatewayConfigTests(unittest.TestCase):
     def test_layout_validation_and_missing_values(self):
         for invalid in ({'config-version': 9}, {'config-version': '8'},
                         {'config-version': 8, 'usage-statistics-enabled': True},
-                        {'management': {}, 'remote-management': {}},
-                        {'config-version': 8, 'quota-exceeded': {'antigravity-credits': False}}):
+                        {'management': {}, 'remote-management': {}}):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 config.layout(invalid)
         self.assertEqual(config.layout({'management': {}}), 'v8')

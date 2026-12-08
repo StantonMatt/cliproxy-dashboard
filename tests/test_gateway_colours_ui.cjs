@@ -42,8 +42,6 @@ for(const g of ['codex','claude']){
   const dark=tokens('dark'),light=tokens('light');
   for(const [name,value] of Object.entries({codex:'#1f1f1f',claude:'#cc785c',xai:'#736cd3',meta:'#0089f4'}))assert.equal(light[name],value,name);
   assert.equal(dark.kimi,'#047afe');
-  // Antigravity is Google's, so it shares Gemini's green.
-  for(const t of [dark,light])for(const k of ['','-2'])assert.equal(t['antigravity'+k],t['gemini'+k],'antigravity'+k);
   // Card surfaces: Codex, Claude and xAI set theirs; the others tint a fixed base with their accent.
   const own=(theme,g)=>{
     const sel=theme==='light' ? `[data-theme=light] .account-card.${g}-card,[data-theme=light] tbody tr.${g}-row{` : `.account-card.${g}-card,tbody tr.${g}-row{`;
@@ -52,7 +50,7 @@ for(const g of ['codex','claude']){
   const tint=/\{--surface:color-mix\(in srgb,var\(--accent\) ([\d.]+)%,(#[0-9a-f]{3,6})\)/g, [darkTint,lightTint]=[...css.matchAll(tint)].map(m=>[+m[1]/100,m[2]]);
   assert.ok(darkTint&&lightTint,'generic card tints');
   for(const [theme,t,page,generic] of [['dark',dark,dark.surface,darkTint],['light',light,light.surface,lightTint]]){
-    for(const g of ['codex','claude','xai','gemini','meta','kimi','antigravity','devin','compat']){
+    for(const g of ['codex','claude','xai','gemini','meta','kimi','devin','compat']){
       const card=own(theme,g) || mixHex(t[g],generic[0],generic[1]);
       // Quota figures sit on the card and chart marks on the page: both need 3:1.
       if(theme==='dark'&&g==='codex')continue; // OpenAI's black on the dark page, by choice; its text uses --text
@@ -150,7 +148,7 @@ assert.equal(['claude:z.json','claude-api-key:apikey-a','mystery:m-1.json','zeta
 for(const name of ['codex','claude','xai','blue'])for(const n of [3,4])assert.match(css,new RegExp(`:root\\{[^}]*--${name}-${n}:#[0-9a-f]{6}`),name+n);
 for(const name of ['codex','claude','xai','blue'])assert.match(css,new RegExp(`\\[data-theme=light\\]\\{[^}]*--${name}-3:#[0-9a-f]{6}`),name);
 assert.match(css,/:root\{[^}]*--blue-2:#[0-9a-f]{6}/);assert.match(css,/\[data-theme=light\]\{[^}]*--blue-2:#[0-9a-f]{6}/);
-for(const name of ['gemini','meta','antigravity','kimi','devin','compat'])for(const n of [3,4])assert.match(css,new RegExp(`--${name}-${n}:color-mix\\(`),name+n);
+for(const name of ['gemini','meta','kimi','devin','compat'])for(const n of [3,4])assert.match(css,new RegExp(`--${name}-${n}:color-mix\\(`),name+n);
 // The widget legend receives the same stable account colours and unambiguous labels.
 {
   set(snapshot());const {historyKeys}=require('./helpers/board-widgets.cjs');

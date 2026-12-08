@@ -416,7 +416,6 @@ svg.rc-thumb{display:block;width:100%;height:100%}
 .rc-legend .legend-group.xai b{color:var(--xai)}
 .rc-legend .legend-group.gemini b{color:var(--gemini)}
 .rc-legend .legend-group.meta b{color:var(--meta)}
-.rc-legend .legend-group.antigravity b{color:var(--antigravity)}
 .rc-legend .legend-group.kimi b{color:var(--kimi)}
 .rc-legend .legend-group.devin b{color:var(--devin)}
 .rc-legend .legend-group.compat b{color:var(--compat)}
