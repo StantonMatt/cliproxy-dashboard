@@ -315,7 +315,8 @@ def antigravity_group():
     error = raw.get('error') if raw.get('error') in ANTIGRAVITY_ERRORS else None
     # The collector reads every ten minutes; allow one late run before a reading counts as stale.
     fresh = (dt.datetime.fromisoformat(measured) + dt.timedelta(minutes=25)).isoformat() if measured else None
-    account = {'key': 'antigravity', 'provider': 'antigravity', 'label': 'T3 Code', 'watch_only': True,
+    # auth_index matches the request rows collect-usage.py imports from collect-antigravity-usage.py.
+    account = {'key': 'antigravity', 'auth_index': 'antigravity', 'provider': 'antigravity', 'label': 'T3 Code', 'watch_only': True,
                'windows': windows, 'usage_checked_at': measured, 'fresh_until': fresh, 'error': error,
                'usage_status': 'error' if error or raw.get('status') != 'ok' else 'ok', 'disabled': False,
                'active': not error and bool(windows), 'availability': {'state': 'unknown', 'scope': 'account'}}

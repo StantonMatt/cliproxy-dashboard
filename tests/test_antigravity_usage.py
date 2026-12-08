@@ -1,7 +1,9 @@
+import datetime as dt
 import importlib.util
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -145,6 +147,65 @@ print(json.dumps({{'command': {{'data': {{'groups': [{{'name': 'G', 'buckets': [
         self.assertEqual((seen['stdin'], seen['token'], seen['modes']), ('', self.token.read_text(), ['0o700'] * 2 + ['0o600']))
         self.assertEqual(self.token.read_text(), json.dumps({'access_token': TOKEN}))
 
+    def test_requests_read_model_calls_after_the_cutover_without_text(self):
+        def pb(*pairs):
+            def varint(n):
+                return bytes([n & 0x7f | 0x80 * (n > 0x7f)]) + (varint(n >> 7) if n > 0x7f else b'')
+            out = b''
+            for number, value in pairs:
+                if isinstance(value, int):
+                    out += varint(number << 3) + varint(value)
+                else:
+                    value = value.encode() if isinstance(value, str) else value
+                    out += varint(number << 3 | 2) + varint(len(value)) + value
+            return out
+
+        def call(steps, model, label, rid, usage, latency=(4, 900_000_000, 2, 100_000_000)):
+            labels = [(20, pb((1, 'request_id'), (2, rid)))] if rid else []
+            return pb((1, pb((3, 1468), (4, pb(*usage)), (11, pb((1, latency[0]), (2, latency[1]))),
+                             (12, pb((1, latency[2]), (2, latency[3]))), (19, model), (21, label), *labels)),
+                      (2, b''.join(bytes([s]) for s in steps)), (8, 'SECRET prompt text'))
+
+        rid = 'f5272358-dfb3-4821-a809-6fc6bf0caf9f-'
+        after = int(collector.CUTOVER) + 60
+        database = self.token.parent / 'conversations/06094a29-01ea-496c-9d21-b6cac185d028.db'
+        database.parent.mkdir()
+        with sqlite3.connect(database) as con:
+            con.execute('CREATE TABLE steps (idx integer PRIMARY KEY, step_type integer, metadata blob, step_payload blob)')
+            con.execute('CREATE TABLE gen_metadata (idx integer PRIMARY KEY, data blob)')
+            con.executemany('INSERT INTO steps VALUES (?, ?, ?, ?)', [
+                (1, 132, pb((1, pb((1, after - 1)))), b'SECRET'),
+                (2, 15, pb((1, pb((1, after), (2, 36955727))), (9, pb((3, 1)))), b'SECRET'),
+                (4, 15, pb((1, pb((1, after + 9))), (9, pb((3, 1)))), b'SECRET'),
+                (5, 15, pb((1, pb((1, int(collector.CUTOVER) - 1))), (9, pb((3, 1)))), b'SECRET')])
+            con.executemany('INSERT INTO gen_metadata (data) VALUES (?)', [(row,) for row in (
+                call([1, 2], 'gemini-4-neon', 'Gemini 4 Neon (XHigh)', rid + '0',
+                     [(1, 1468), (2, 3647), (3, 311), (5, 12551), (9, 115), (10, 196)]),
+                call([4], 'gemini-3.1-flash-lite', 'Gemini 3.1 Flash Lite', rid + '1', [(2, 2400), (3, 6), (10, 6)]),
+                call([5], 'gemini-4-neon', 'Gemini 4 Neon (High)', rid + '2', [(2, 1), (3, 1)]),  # Before the cutover.
+                call([6], 'gemini-4-neon', 'Gemini 4 Neon (High)', rid + '3', [(2, 1), (3, 1)]),  # Its step is gone.
+                call([4], '', '', rid + '4', [(1, 1468)]),  # A failed call: no model or usage.
+                call([4], 'gemini-4-neon', '', None, [(2, 1), (3, 1)]),  # No request id.
+                b'\x0a\xff')])
+        output = self.root / 'watch/antigravity-requests.json'
+        records = collector.collect_requests(output, now=after)
+        self.assertEqual(json.loads(output.read_text()), records)
+        self.assertEqual(oct(output.stat().st_mode & 0o777), '0o640')
+        self.assertNotIn('SECRET', output.read_text())
+        self.assertEqual(records, [
+            {'timestamp': dt.datetime.fromtimestamp(after, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.036955727Z'),
+             'provider': 'antigravity', 'auth_index': 'antigravity', 'failed': False, 'request_id': rid + '0',
+             'model': 'gemini-4-neon-xhigh', 'latency_ms': 7000,
+             'tokens': {'input_tokens': 16198, 'cached_tokens': 12551, 'cache_read_tokens': 12551,
+                        'cache_creation_tokens': 0, 'output_tokens': 196, 'reasoning_tokens': 115, 'total_tokens': 16509}},
+            {'timestamp': dt.datetime.fromtimestamp(after + 9, dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000000000Z'),
+             'provider': 'antigravity', 'auth_index': 'antigravity', 'failed': False, 'request_id': rid + '1',
+             'model': 'gemini-3.1-flash-lite', 'latency_ms': 7000,
+             'tokens': {'input_tokens': 2400, 'cached_tokens': 0, 'cache_read_tokens': 0,
+                        'cache_creation_tokens': 0, 'output_tokens': 6, 'reasoning_tokens': 0, 'total_tokens': 2406}}])
+        # A week later, nothing new is in the window.
+        self.assertEqual(collector.collect_requests(output, now=after + 8 * 86400), [])
+
     def test_dashboard_reads_only_the_sanitized_snapshot(self):
         self.snapshot.write_text(json.dumps({'status': 'ok', 'error': None, 'measured_at': '2026-12-08T10:00:00+00:00',
             'cli_version': '1.5.26', 'email': 'person@example.com', 'windows': [
@@ -158,8 +219,8 @@ print(json.dumps({{'command': {{'data': {{'groups': [{{'name': 'G', 'buckets': [
                               for w in account['windows']], [
                 ('Gemini Models · 5-hour', 'five_hour', 'Gemini Models:5h', 1.44, 1.44, 18000, 1796741775.0),
                 ('Gemini Models · Weekly', 'seven_day', 'Gemini Models:weekly', 100, 100, 604800, None)])
-            self.assertEqual((account['usage_status'], account['error'], account['fresh_until'], account['watch_only']),
-                             ('ok', None, '2026-12-08T10:25:00+00:00', True))
+            self.assertEqual((account['usage_status'], account['error'], account['fresh_until'], account['watch_only'], account['auth_index']),
+                             ('ok', None, '2026-12-08T10:25:00+00:00', True, 'antigravity'))
             self.assertNotIn('person@example.com', json.dumps(account))
             groups = app.provider_groups({'inventory': []}, [])
             self.assertEqual([(g['id'], g['accent'], g['routable']) for g in groups], [('antigravity', 'gemini', False)])
