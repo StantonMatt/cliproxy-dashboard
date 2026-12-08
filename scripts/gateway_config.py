@@ -20,8 +20,6 @@ PATHS = {
     **{key: ((key,), ('routing', 'retry', key)) for key in RETRY},
     **{key: ((key,), ('routing', 'cooldown', key)) for key in COOLDOWN},
     'force-model-prefix': (('force-model-prefix',), ('routing', 'force-model-prefix')),
-    'antigravity-credits': (('quota-exceeded', 'antigravity-credits'),
-        ('oauth', 'providers', 'antigravity', 'antigravity-credits')),
     **{key: (('routing', key), ('routing', key)) for key in AFFINITY},
 }
 MISSING = object()
@@ -291,9 +289,6 @@ def isolated_policy(config):
     quota = copy.deepcopy(config.get('quota-exceeded', {}))
     if not isinstance(quota, dict):
         raise ValueError('Expected a quota-exceeded mapping')
-    credits = get(config, 'antigravity-credits', None)
-    if credits is not None:
-        quota['antigravity-credits'] = credits
     if quota or 'quota-exceeded' in config:
         result['quota-exceeded'] = quota
     return result

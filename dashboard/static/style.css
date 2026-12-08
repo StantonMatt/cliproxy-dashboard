@@ -427,9 +427,9 @@ a.status-item:focus-visible{outline-width:1.5px;outline-offset:1px;border-radius
    dark shades step up from black. */
 :root{--codex-3:#3a3a3a;--codex-4:#4e4e4e;--claude-3:#ae453d;--claude-4:#b16f50;--xai-3:#5d5bc5;--xai-4:#b761c5;--blue-2:#5f9bd6;--blue-3:#3d6ea4;--blue-4:#d1e7ff;--series-far:#000}
 [data-theme=light]{--codex-3:#a6a6a6;--codex-4:#3b3b3b;--claude-3:#ae453d;--claude-4:#976e5b;--xai-3:#ada3e9;--xai-4:#b761c5;--blue-2:#1b4f80;--blue-3:#7fafe2;--blue-4:#707ed4;--series-far:#fff}
-:root{--gemini-3:color-mix(in oklab,var(--gemini) 72%,var(--series-far));--meta-3:color-mix(in oklab,var(--meta) 72%,var(--series-far));--antigravity-3:color-mix(in oklab,var(--antigravity) 72%,var(--series-far));
+:root{--gemini-3:color-mix(in oklab,var(--gemini) 72%,var(--series-far));--meta-3:color-mix(in oklab,var(--meta) 72%,var(--series-far));
   --kimi-3:color-mix(in oklab,var(--kimi) 72%,var(--series-far));--devin-3:color-mix(in oklab,var(--devin) 72%,var(--series-far));--compat-3:color-mix(in oklab,var(--compat) 72%,var(--series-far));
-  --gemini-4:color-mix(in srgb,var(--gemini) 60%,var(--faint));--meta-4:color-mix(in srgb,var(--meta) 60%,var(--faint));--antigravity-4:color-mix(in srgb,var(--antigravity) 60%,var(--faint));
+  --gemini-4:color-mix(in srgb,var(--gemini) 60%,var(--faint));--meta-4:color-mix(in srgb,var(--meta) 60%,var(--faint));
   --kimi-4:color-mix(in srgb,var(--kimi) 60%,var(--faint));--devin-4:color-mix(in srgb,var(--devin) 60%,var(--faint));--compat-4:color-mix(in srgb,var(--compat) 60%,var(--faint))}
 
 
@@ -523,32 +523,29 @@ tbody tr.codex-row,tbody tr.claude-row{background:var(--surface);color:var(--tex
 tbody tr.xai-row{background:var(--surface);color:var(--text)}
 .xai-row .gateway-name{color:var(--xai)}
 
-/* Gemini and Antigravity (both Google) green, Meta blue and Kimi blue follow Artificial Analysis; Devin teal and
+/* Gemini (Google) green, Meta blue and Kimi blue follow Artificial Analysis; Devin teal and
    OpenAI-compatible APIs slate are our own. Meta and Kimi share a blue there, so Kimi is the deeper of the two in both
    themes. Cards and table rows are faintly tinted with the accent, as Codex's and Claude's are. */
-:root{--gemini:#48c063;--gemini-2:#bee9af;--meta:#4da9ff;--meta-2:#b3d9fe;--antigravity:#48c063;--antigravity-2:#bee9af;--kimi:#047afe;--kimi-2:#a9caff;--devin:#3fcaa7;--devin-2:#a2e6d3;--compat:#a9b4c4;--compat-2:#d4dae3}
-[data-theme=light]{--gemini:#34a14f;--gemini-2:#135d27;--meta:#0089f4;--meta-2:#004a93;--antigravity:#34a14f;--antigravity-2:#135d27;--kimi:#0057ce;--kimi-2:#0a2f77;--devin:#0d7f64;--devin-2:#08503f;--compat:#536176;--compat-2:#2c3747}
+:root{--gemini:#48c063;--gemini-2:#bee9af;--meta:#4da9ff;--meta-2:#b3d9fe;--kimi:#047afe;--kimi-2:#a9caff;--devin:#3fcaa7;--devin-2:#a2e6d3;--compat:#a9b4c4;--compat-2:#d4dae3}
+[data-theme=light]{--gemini:#34a14f;--gemini-2:#135d27;--meta:#0089f4;--meta-2:#004a93;--kimi:#0057ce;--kimi-2:#0a2f77;--devin:#0d7f64;--devin-2:#08503f;--compat:#536176;--compat-2:#2c3747}
 .account-card.gemini-card,tbody tr.gemini-row{--accent:var(--gemini);--accent-2:var(--gemini-2)}
 .account-card.meta-card,tbody tr.meta-row{--accent:var(--meta);--accent-2:var(--meta-2)}
-.account-card.antigravity-card,tbody tr.antigravity-row{--accent:var(--antigravity);--accent-2:var(--antigravity-2)}
 .account-card.kimi-card,tbody tr.kimi-row{--accent:var(--kimi);--accent-2:var(--kimi-2)}
 .account-card.devin-card,tbody tr.devin-row{--accent:var(--devin);--accent-2:var(--devin-2)}
 .account-card.compat-card,tbody tr.compat-row{--accent:var(--compat);--accent-2:var(--compat-2)}
-:is(.account-card,tbody tr):is(.gemini-card,.meta-card,.antigravity-card,.kimi-card,.devin-card,.compat-card,.gemini-row,.meta-row,.antigravity-row,.kimi-row,.devin-row,.compat-row){--surface:color-mix(in srgb,var(--accent) 6%,#121419);--raised:color-mix(in srgb,var(--accent) 8%,#1a1c22);--line:color-mix(in srgb,var(--accent) 14%,#262931);--line-soft:color-mix(in srgb,var(--accent) 9%,#1d2027);--track:color-mix(in srgb,var(--accent) 14%,#22252d)}
-[data-theme=light] :is(.account-card,tbody tr):is(.gemini-card,.meta-card,.antigravity-card,.kimi-card,.devin-card,.compat-card,.gemini-row,.meta-row,.antigravity-row,.kimi-row,.devin-row,.compat-row){--surface:color-mix(in srgb,var(--accent) 2.5%,#fff);--raised:color-mix(in srgb,var(--accent) 5%,#f6f6f8);--line:color-mix(in srgb,var(--accent) 10%,#e4e6ec);--line-soft:color-mix(in srgb,var(--accent) 7%,#eceef2);--track:color-mix(in srgb,var(--accent) 10%,#e8eaf0)}
-tbody tr:is(.gemini-row,.meta-row,.antigravity-row,.kimi-row,.devin-row,.compat-row){background:var(--surface);color:var(--text)}
-tbody tr:is(.gemini-row,.meta-row,.antigravity-row,.kimi-row,.devin-row,.compat-row) .gateway-name{color:var(--accent)}
+:is(.account-card,tbody tr):is(.gemini-card,.meta-card,.kimi-card,.devin-card,.compat-card,.gemini-row,.meta-row,.kimi-row,.devin-row,.compat-row){--surface:color-mix(in srgb,var(--accent) 6%,#121419);--raised:color-mix(in srgb,var(--accent) 8%,#1a1c22);--line:color-mix(in srgb,var(--accent) 14%,#262931);--line-soft:color-mix(in srgb,var(--accent) 9%,#1d2027);--track:color-mix(in srgb,var(--accent) 14%,#22252d)}
+[data-theme=light] :is(.account-card,tbody tr):is(.gemini-card,.meta-card,.kimi-card,.devin-card,.compat-card,.gemini-row,.meta-row,.kimi-row,.devin-row,.compat-row){--surface:color-mix(in srgb,var(--accent) 2.5%,#fff);--raised:color-mix(in srgb,var(--accent) 5%,#f6f6f8);--line:color-mix(in srgb,var(--accent) 10%,#e4e6ec);--line-soft:color-mix(in srgb,var(--accent) 7%,#eceef2);--track:color-mix(in srgb,var(--accent) 10%,#e8eaf0)}
+tbody tr:is(.gemini-row,.meta-row,.kimi-row,.devin-row,.compat-row){background:var(--surface);color:var(--text)}
+tbody tr:is(.gemini-row,.meta-row,.kimi-row,.devin-row,.compat-row) .gateway-name{color:var(--accent)}
 
 
 .gemini-gateway .provider-icon,.provider-icon.gemini-mark{--tile:#1a3220;--tile-ink:var(--gemini)}
 .meta-gateway .provider-icon,.provider-icon.meta-mark{--tile:#0e314a;--tile-ink:var(--meta)}
-.antigravity-gateway .provider-icon,.provider-icon.antigravity-mark{--tile:#1a3220;--tile-ink:var(--antigravity)}
 .kimi-gateway .provider-icon,.provider-icon.kimi-mark{--tile:#081f53;--tile-ink:var(--kimi)}
 .devin-gateway .provider-icon,.provider-icon.devin-mark{--tile:#0f3229;--tile-ink:var(--devin)}
 .compat-gateway .provider-icon,.provider-icon.compat-mark{--tile:#212a36;--tile-ink:var(--compat)}
 [data-theme=light] :is(.gemini-gateway .provider-icon,.provider-icon.gemini-mark){--tile:#e5f7e5}
 [data-theme=light] :is(.meta-gateway .provider-icon,.provider-icon.meta-mark){--tile:#dff1ff}
-[data-theme=light] :is(.antigravity-gateway .provider-icon,.provider-icon.antigravity-mark){--tile:#e5f7e5}
 [data-theme=light] :is(.kimi-gateway .provider-icon,.provider-icon.kimi-mark){--tile:#d2e3ff}
 [data-theme=light] :is(.devin-gateway .provider-icon,.provider-icon.devin-mark){--tile:#d7f1e9}
 [data-theme=light] :is(.compat-gateway .provider-icon,.provider-icon.compat-mark){--tile:#e5e9ef}

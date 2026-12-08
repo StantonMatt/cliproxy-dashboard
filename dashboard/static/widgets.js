@@ -113,7 +113,7 @@ function duration(seconds) {
 }
 
 /* ---------- identities and colours ---------- */
-const MARKS = {codex: 'openai', claude: 'claude', xai: 'xai', gemini: 'gemini', meta: 'meta', antigravity: 'antigravity', kimi: 'kimi', devin: 'devin', compat: 'compat'};
+const MARKS = {codex: 'openai', claude: 'claude', xai: 'xai', gemini: 'gemini', meta: 'meta', kimi: 'kimi', devin: 'devin', compat: 'compat'};
 const providers = ctx => Array.isArray(ctx?.overview?.providers) ? ctx.overview.providers : [];
 const accentOf = (ctx, id) => { try { return ctx?.accentOf?.(id) || 'other'; } catch (_) { return 'other'; } };
 const familyColor = accent => `var(--${accent === 'other' || !accent ? 'blue' : accent})`;
