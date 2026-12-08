@@ -291,6 +291,42 @@ def watch_account(path, account_id, account_label, resets_enabled, now=None, *, 
              'resets': claude_reset_view(raw.get('resets'), now) if resets_enabled and not usage_only else None}
 
 
+ANTIGRAVITY_ERRORS = ('not_signed_in', 'cli_missing', 'cli_outdated', 'cli_timeout', 'cli_error', 'parse', 'no_usage_data')
+
+
+def antigravity_group():
+    """T3's Antigravity limits from collect-antigravity-usage.py; never a gateway account."""
+    try:
+        raw = json.loads(CLAUDE_USAGE.with_name('antigravity.json').read_text())
+    except (OSError, ValueError, UnicodeError):
+        return None
+    raw = raw if isinstance(raw, dict) else {}
+    measured = timestamp(raw.get('measured_at'))
+    windows = []
+    for row in raw.get('windows') if isinstance(raw.get('windows'), list) else []:
+        if (not isinstance(row, dict) or row.get('window') not in ('5h', 'weekly') or not finite(row.get('used'))
+                or not isinstance(row.get('group'), str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9 .,&()+/-]{0,63}', row['group'])):
+            continue
+        used, five = min(100, max(0, row['used'])), row['window'] == '5h'
+        windows.append({'kind': 'five_hour' if five else 'seven_day', 'slot': row['group'] + ':' + row['window'],
+                        'label': row['group'] + (' · 5-hour' if five else ' · Weekly'), 'used': used, 'used_pct': used,
+                        'remaining': 100 - used, 'seconds': 18000 if five else 604800, 'measured_at': measured,
+                        'resets_at': row['resets_at'] if finite(row.get('resets_at')) and row['resets_at'] > 0 else None})
+    error = raw.get('error') if raw.get('error') in ANTIGRAVITY_ERRORS else None
+    # The collector reads every ten minutes; allow one late run before a reading counts as stale.
+    fresh = (dt.datetime.fromisoformat(measured) + dt.timedelta(minutes=25)).isoformat() if measured else None
+    account = {'key': 'antigravity', 'provider': 'antigravity', 'label': 'T3 Code', 'watch_only': True,
+               'windows': windows, 'usage_checked_at': measured, 'fresh_until': fresh, 'error': error,
+               'usage_status': 'error' if error or raw.get('status') != 'ok' else 'ok', 'disabled': False,
+               'active': not error and bool(windows), 'availability': {'state': 'unknown', 'scope': 'account'}}
+    return {'id': 'antigravity', 'name': 'Antigravity', 'accent': 'gemini', 'features': [], 'routable': False,
+            'watch_only': True, 'accounts': [account]}
+
+
+def provider_groups(gateway, watched, *args):
+    return providers.groups(gateway, watched, *args) + [group for group in (antigravity_group(),) if group]
+
+
 def billing_records():
     try:
         data = json.loads(BILLING.read_text())
@@ -2134,7 +2170,7 @@ class Handler(BaseHTTPRequestHandler):
                     'read_only': self.headers.get('X-Router-Read-Only') == '1',
                     'access_transport': 'tailscale' if self.headers.get('X-Router-Transport') == 'tailscale' else 'local',
                     'health': health(gateway), 'notifications': self.server.state.notices.view(),
-                    'usage': usage, 'providers': providers.groups(gateway, watched, usage, billing_records()),
+                    'usage': usage, 'providers': provider_groups(gateway, watched, usage, billing_records()),
                     'add_providers': [dict(row, kind='oauth') for row in account_add.catalog(gateway.get('gateway_version'))] + api_keys.catalog(gateway.get('gateway_version')),
                     'gateway_compat': account_add.gateway_compat(gateway.get('gateway_version')), 'machine': socket.gethostname()}
             forecasts = getattr(self.server.state, 'forecasts', None)
@@ -2267,7 +2303,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError()
                 data = validate_layout(json.loads(self.read_body(size, deadline)))
                 gateway = self.server.state.snapshot()
-                groups = providers.groups(gateway, watch_accounts())
+                groups = provider_groups(gateway, watch_accounts())
                 layout = save_layout(LAYOUT, data, deadline, groups)
                 return self.send(200, json.dumps({'layout': layout}).encode())
             except LayoutConflict as error:
@@ -2604,7 +2640,7 @@ def main():
                     pass
                 try:
                     watched = watch_accounts()
-                    state.forecasts.decorate(gateway, watched, providers.groups(gateway, watched))
+                    state.forecasts.decorate(gateway, watched, provider_groups(gateway, watched))
                 except Exception:
                     pass  # Local forecast history must not interrupt other observers.
             time.sleep(10)
