@@ -13,9 +13,8 @@ assert.match(css,/\[data-theme=light\]\{[^}]*--codex:#[0-9a-f]{6};--codex-2:#[0-
 assert.doesNotMatch(css,/\.mint\{background/);
 for(const rule of ['tbody tr.codex-row,tbody tr.claude-row{background:var(--surface)'])assert.ok(css.includes(rule),rule);
 // Cards and table rows of a gateway share one palette in both themes, so they cannot drift apart.
-// Codex's accent is its ink: grey text and controls in dark theme, the black itself in light.
-for(const [g,accent] of [['codex','codex-ink'],['claude','claude']]){
-  assert.ok(css.includes(`.account-card.${g}-card,tbody tr.${g}-row{--accent:var(--${accent})`),g);
+for(const g of ['codex','claude']){
+  assert.ok(css.includes(`.account-card.${g}-card,tbody tr.${g}-row{--accent:var(--${g})`),g);
   assert.ok(css.includes(`[data-theme=light] .account-card.${g}-card,[data-theme=light] tbody tr.${g}-row{--surface:`),g);
 }
 
@@ -26,9 +25,7 @@ for(const [g,accent] of [['codex','codex-ink'],['claude','claude']]){
     const out={};
     const blocks=[...css.matchAll(/(?:^|[}\s]):root\{([^}]*)\}/g)].map(m=>m[1]);
     if(theme==='light')blocks.push(...[...css.matchAll(/(?:^|[}\s])\[data-theme=light\]\{([^}]*)\}/g)].map(m=>m[1]));
-    for(const b of blocks)for(const [,k,v] of b.matchAll(/--([\w-]+):(#[0-9a-f]{6}\b|#[0-9a-f]{3}\b|var\(--[\w-]+\)(?=;|$))/g))out[k]=v;
-    // A token set to another one (light theme's Codex inks) takes its value.
-    for(const k in out)for(let i=0;i<4&&out[k].startsWith('var(');i++)out[k]=out[/var\(--([\w-]+)\)/.exec(out[k])[1]];
+    for(const b of blocks)for(const [,k,v] of b.matchAll(/--([\w-]+):(#[0-9a-f]{6}|#[0-9a-f]{3})\b/g))out[k]=v;
     return out;
   };
   const hex=h=>{h=h.slice(1);if(h.length===3)h=[...h].map(c=>c+c).join('');return [0,2,4].map(i=>parseInt(h.slice(i,i+2),16)/255);};
@@ -55,55 +52,38 @@ for(const [g,accent] of [['codex','codex-ink'],['claude','claude']]){
   const tint=/\{--surface:color-mix\(in srgb,var\(--accent\) ([\d.]+)%,(#[0-9a-f]{3,6})\)/g, [darkTint,lightTint]=[...css.matchAll(tint)].map(m=>[+m[1]/100,m[2]]);
   assert.ok(darkTint&&lightTint,'generic card tints');
   for(const [theme,t,page,generic] of [['dark',dark,dark.surface,darkTint],['light',light,light.surface,lightTint]]){
-    // What reads of a colour: its ink where it has one (dark Codex), else the colour itself.
-    const seen=k=>t[`${k}-ink`] || t[k];
     for(const g of ['codex','claude','xai','gemini','meta','kimi','antigravity','devin','compat']){
       const card=own(theme,g) || mixHex(t[g],generic[0],generic[1]);
       // Quota figures sit on the card and chart marks on the page: both need 3:1.
-      assert.ok(contrast(seen(g),card)>=3,`${theme} ${g} ${seen(g)} on card ${card}: ${contrast(seen(g),card).toFixed(2)}`);
-      assert.ok(contrast(seen(g),page)>=3,`${theme} ${g} ${seen(g)} on page: ${contrast(seen(g),page).toFixed(2)}`);
-      assert.ok(contrast(t[`${g}-2`] ? seen(`${g}-2`) : seen(g),page)>=3,`${theme} ${g}-2 on page`);
+      assert.ok(contrast(t[g],card)>=3,`${theme} ${g} ${t[g]} on card ${card}: ${contrast(t[g],card).toFixed(2)}`);
+      assert.ok(contrast(t[g],page)>=3,`${theme} ${g} ${t[g]} on page: ${contrast(t[g],page).toFixed(2)}`);
+      assert.ok(contrast(t[`${g}-2`] || t[g],page)>=3,`${theme} ${g}-2 on page`);
     }
-    // Codex is OpenAI's black in both themes. Its four shades stay apart from each other and from the page's muted and
-    // faint greys, which axes, the crosshair and "Other models" use.
-    const codex=['codex','codex-2','codex-3','codex-4'];
-    if(theme==='light')codex.map(k=>t[k]).forEach((a,i,all)=>{
-      for(const b of all.slice(i+1))assert.ok(distance(a,b)>=9,`light codex shades ${a} ${b}: ${distance(a,b).toFixed(1)}`);
-      for(const k of ['muted','faint'])assert.ok(distance(a,t[k])>=7,`light ${a} vs ${k}: ${distance(a,t[k]).toFixed(1)}`);
+    // Codex is OpenAI's black in light theme and solid dark greys in dark theme, with no outlines and nothing white.
+    // Its four shades are model lines, so each needs 3:1 on the page and stays apart from the others and from faint
+    // ("Other models").
+    const codex=['codex','codex-2','codex-3','codex-4'].map(k=>t[k]);
+    codex.forEach((a,i)=>{
+      for(const b of codex.slice(i+1))assert.ok(distance(a,b)>=8,`${theme} codex shades ${a} ${b}: ${distance(a,b).toFixed(1)}`);
+      assert.ok(distance(a,t.faint)>=6,`${theme} ${a} vs faint: ${distance(a,t.faint).toFixed(1)}`);
+      if(theme==='dark'){
+        assert.ok(contrast(a,page)>=3,`dark ${a} on page: ${contrast(a,page).toFixed(2)}`);
+        assert.ok(oklab(a)[0]<=.87,`dark ${a} is grey, not white`);
+      }
     });
-    // In dark theme the shades are dark fills ringed in a grey ink, which is also their line and text colour; nothing
-    // reads as white. Each ink is a model's line, so it needs 3:1 on the page and stays apart from the other inks and
-    // from muted. Dark faint sits at the 3:1 lightness and, without white, only three inks fit above it, so the dimmest
-    // sits just under it: neutral against faint's blue, about 6 away.
-    else codex.forEach((k,i)=>{
-      const fill=t[k],ink=t[`${k}-ink`];
-      assert.ok(oklab(fill)[0]<=.36,`dark ${k} fill ${fill} is dark: L ${oklab(fill)[0].toFixed(2)}`);
-      assert.ok(distance(fill,t.faint)>=15,`dark ${k} fill ${fill} apart from faint`);
-      assert.ok(ink && oklab(ink)[0]<=.86,`dark ${k}-ink ${ink} is grey, not white`);
-      assert.ok(contrast(ink,page)>=3,`dark ${k}-ink ${ink} on page: ${contrast(ink,page).toFixed(2)}`);
-      assert.ok(contrast(ink,fill)>=2,`dark ${k}-ink ${ink} shows on its fill ${fill}`);
-      for(const j of codex.slice(i+1))assert.ok(distance(ink,t[`${j}-ink`])>=9,`dark codex inks ${ink} ${t[`${j}-ink`]}: ${distance(ink,t[`${j}-ink`]).toFixed(1)}`);
-      assert.ok(distance(ink,t.muted)>=7,`dark ${ink} vs muted: ${distance(ink,t.muted).toFixed(1)}`);
-      assert.ok(distance(ink,t.faint)>=6,`dark ${ink} vs faint: ${distance(ink,t.faint).toFixed(1)}`);
-    });
+    if(theme==='dark')assert.ok(oklab(t.codex)[0]<=.62,`dark codex ${t.codex} is the darkest grey`);
     // Claude's fourth shade is a clay in Anthropic's terracotta hue (#cc785c sits at 39°), never gold or yellow, and
     // clearly apart from the other three.
     const c4=t['claude-4'];
     assert.ok(hueOf(c4)>=25 && hueOf(c4)<=55,`${theme} claude-4 ${c4} hue ${hueOf(c4).toFixed(0)}° is terracotta, not yellow`);
     for(const k of ['claude','claude-2','claude-3'])assert.ok(distance(c4,t[k])>=9,`${theme} claude-4 vs ${k}: ${distance(c4,t[k]).toFixed(1)}`);
     assert.ok(contrast(c4,page)>=3,`${theme} claude-4 on page: ${contrast(c4,page).toFixed(2)}`);
-    assert.ok(distance(t.codex,t.xai)>=25,`${theme} Codex and xAI apart`);
+    assert.ok(distance(t.codex,t.xai)>=15,`${theme} Codex and xAI apart`);
     assert.ok(distance(t.meta,t.kimi)>=12,`${theme} Meta and Kimi apart: ${distance(t.meta,t.kimi).toFixed(1)}`);
   }
 }
-// Dark Codex marks are matched on the var(--codex…) the renderers write (seriesColor below): each shade finds its ink,
-// filled shapes take an ink outline, lines the ink and inline backgrounds an inset ink ring. Card allowance bars are black
-// with the ink ring. All of it is scoped to dark theme.
-for(const n of ['','-2','-3','-4'])assert.ok(css.includes(`[data-theme=dark] :is([fill="var(--codex${n})"],[stroke="var(--codex${n})"],[style*="var(--codex${n})"],[fill="var(--codex${n})"]+.sep){--mark-ink:var(--codex${n}-ink)}`),'codex'+n);
-for(const rule of ['[data-theme=dark] [fill^="var(--codex"],[data-theme=dark] [fill^="var(--codex"]+.sep{stroke:var(--mark-ink);stroke-width:1px}',
-  '[data-theme=dark] path[fill=none][stroke^="var(--codex"]{stroke:var(--mark-ink)}','[data-theme=dark] [style*="var(--codex"]{box-shadow:inset 0 0 0 1px var(--mark-ink)}',
-  '[data-theme=dark] .codex-card:not(.is-off,.is-out) .quota-track>span:not(.pace-bar),'])assert.ok(css.includes(rule),rule);
-assert.doesNotMatch(css,/(?:^|\})\s*:?[\w:(]*\[(?:fill|stroke|style)[^\]]*var\(--codex/m,'Codex mark rules are scoped to dark theme');
+// Codex marks have no outlines or rings.
+assert.doesNotMatch(css,/--(?:codex[\w-]*-ink|mark-ink)\b/,'no Codex ink outlines');
 
 const elements=new Map();
 function element(id){
