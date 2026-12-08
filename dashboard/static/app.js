@@ -2919,6 +2919,9 @@ function keyFieldHtml(f, x, focus) {
   return `<div class="key-field"><label for="${esc(id)}">${esc(x.label || x.id)}${x.required ? '' : '<span>Optional</span>'}</label>${control}<p class="paste-error" id="${esc(id)}-error" role="alert"${error ? '' : ' hidden'}>${esc(error)}</p></div>`;
 }
 const gatewayVersion = c => typeof c?.version==='string' && c.version ? ' '+esc(c.version) : '';
+// Antigravity can't be added here: Google doesn't allow its sign-in through a proxy, so T3 Code holds it and the card
+// reads its limits through Google's own CLI (docs/antigravity-usage.md). The picker only says where to sign in.
+const antigravityGuide = {id:'antigravity', name:'Antigravity', accent:'gemini', kind:'guide'};
 const dialogHead = (p, title) => `<div class="dialog-head">${p ? providerIcon(p,true) : ''}<h2 id="account-dialog-title">${title}</h2></div>`;
 const dialogCancel = (label='Cancel', attrs='') => `<button type="button" class="reset-cancel" data-dialog-cancel ${attrs}>${label}</button>`;
 const dialogResult = (title, name, state) => `<div class="dialog-result" role="status"><span class="result-icon">${icon('check')}</span><h2 id="account-dialog-title">${title}</h2>${name ? `<p class="result-name">${esc(name)}</p>` : ''}${state ? `<p>${esc(state)}</p>` : ''}</div><div class="dialog-actions"><button type="button" class="reset-primary confirm" data-add-done data-autofocus>Done</button></div>`;
@@ -2955,6 +2958,9 @@ function accountDialogHtml(f) {
       <div class="dialog-actions"><button type="button" class="reset-primary danger" data-disconnect ${working ? 'disabled aria-busy="true"' : !ready ? 'disabled' : f.view==='failed' ? 'data-autofocus' : ''}>${working ? 'Disconnecting…' : f.view==='failed' ? 'Try again' : 'Disconnect'}</button></div>
       ${dialogCancel('Cancel',working ? 'disabled' : '')}`;
   }
+  if(f.kind==='guide')return `${dialogHead(antigravityGuide,'Add Antigravity account')}
+    <p class="dialog-note">Sign in to Google in T3 Code: Settings → Providers → Antigravity → Log in with Google. Its limits show here within 10 minutes.</p>
+    ${dialogCancel('Close','data-autofocus')}`;
   if(f.kind==='key') {
     const p=addProvider(f.provider) || {id:f.provider,name:f.provider}, working=f.view==='working';
     if(f.view==='done') {
@@ -2976,12 +2982,12 @@ function accountDialogHtml(f) {
     const untested=compat?.tested===false && compat.supported!==false ? `<p class="dialog-warn">${icon('alert')}<span>Gateway${gatewayVersion(compat)} hasn't been tested with this dashboard.</span></p>` : '';
     // Keep unknown providers with shared display names distinguishable, too.
     const shared=c=>list.filter(o=>o.name===c.name).length>1;
-    const signins=list.filter(c=>c.kind!=='api_key'), keys=list.filter(c=>c.kind==='api_key'), first=signins[0] || keys[0];
+    const signins=list.filter(c=>c.kind!=='api_key').concat(antigravityGuide), keys=list.filter(c=>c.kind==='api_key'), first=signins[0] || keys[0];
     // Sign-ins and API keys are two groups once both exist. Under its heading an API key needs only its provider's name.
     const grouped=signins.length && keys.length;
     const option=c=>{
       const short=grouped && c.kind==='api_key' ? c.name.replace(/\s+API key$/i,'') : c.name;
-      return `<button type="button" class="provider-option" data-add-pick="${esc(c.id)}" ${short!==c.name ? `aria-label="${esc(c.name)}" ` : ''}${c===first ? 'data-autofocus' : ''}>${providerIcon(c,true)}<span>${esc(short)}</span>${c.kind==='api_key' ? '' : `<small>${c.login==='device' ? 'Code' : 'Browser'}${shared(c) ? ' · '+esc(c.id) : ''}</small>`}</button>`;
+      return `<button type="button" class="provider-option" data-add-pick="${esc(c.id)}" ${short!==c.name ? `aria-label="${esc(c.name)}" ` : ''}${c===first ? 'data-autofocus' : ''}>${providerIcon(c,true)}<span>${esc(short)}</span>${c.kind==='api_key' ? '' : `<small>${c.kind==='guide' ? 'T3 Code' : c.login==='device' ? 'Code' : 'Browser'}${shared(c) ? ' · '+esc(c.id) : ''}</small>`}</button>`;
     };
     const group=(id,title,items)=>!items.length ? '' : grouped
       ? `<h3 class="provider-group" id="add-group-${id}">${title}</h3><div class="provider-list ${id}-list" role="group" aria-labelledby="add-group-${id}">${items.map(option).join('')}</div>`
@@ -3045,6 +3051,7 @@ function openAdd(provider=null, reauth=null, opener=null) {
 async function startAdd(f, provider=f.provider) {
   if(accountFlow!==f || !accountActions())return;
   clearAccountTimers();
+  if(provider===antigravityGuide.id){Object.assign(f,{kind:'guide',view:'guide'});renderAccountDialog();return;}
   // An API key needs no sign-in session: the picker turns into the key's form.
   if(addProvider(provider)?.kind==='api_key') {
     Object.assign(f,{kind:'key',provider,view:'form',values:{},fieldErrors:{},error:'',account:null,section:null});
