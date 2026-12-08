@@ -55,23 +55,20 @@ for(const g of ['codex','claude']){
     for(const g of ['codex','claude','xai','gemini','meta','kimi','antigravity','devin','compat']){
       const card=own(theme,g) || mixHex(t[g],generic[0],generic[1]);
       // Quota figures sit on the card and chart marks on the page: both need 3:1.
+      if(theme==='dark'&&g==='codex')continue; // OpenAI's black on the dark page, by choice; its text uses --text
       assert.ok(contrast(t[g],card)>=3,`${theme} ${g} ${t[g]} on card ${card}: ${contrast(t[g],card).toFixed(2)}`);
       assert.ok(contrast(t[g],page)>=3,`${theme} ${g} ${t[g]} on page: ${contrast(t[g],page).toFixed(2)}`);
       assert.ok(contrast(t[`${g}-2`] || t[g],page)>=3,`${theme} ${g}-2 on page`);
     }
-    // Codex is OpenAI's black in light theme and solid dark greys in dark theme, with no outlines and nothing white.
-    // Its four shades are model lines, so each needs 3:1 on the page and stays apart from the others and from faint
-    // ("Other models").
+    // Codex is OpenAI's black in both themes: its four shades stay apart from each other and from faint ("Other models").
+    // In dark theme they step up from pure black and stay dark.
     const codex=['codex','codex-2','codex-3','codex-4'].map(k=>t[k]);
     codex.forEach((a,i)=>{
-      for(const b of codex.slice(i+1))assert.ok(distance(a,b)>=8,`${theme} codex shades ${a} ${b}: ${distance(a,b).toFixed(1)}`);
+      for(const b of codex.slice(i+1))assert.ok(distance(a,b)>=7,`${theme} codex shades ${a} ${b}: ${distance(a,b).toFixed(1)}`);
       assert.ok(distance(a,t.faint)>=6,`${theme} ${a} vs faint: ${distance(a,t.faint).toFixed(1)}`);
-      if(theme==='dark'){
-        assert.ok(contrast(a,page)>=3,`dark ${a} on page: ${contrast(a,page).toFixed(2)}`);
-        assert.ok(oklab(a)[0]<=.87,`dark ${a} is grey, not white`);
-      }
+      if(theme==='dark')assert.ok(oklab(a)[0]<=.45,`dark ${a} is black-ish: L ${oklab(a)[0].toFixed(2)}`);
     });
-    if(theme==='dark')assert.ok(oklab(t.codex)[0]<=.62,`dark codex ${t.codex} is the darkest grey`);
+    if(theme==='dark')assert.equal(t.codex,'#000000');
     // Claude's fourth shade is a clay in Anthropic's terracotta hue (#cc785c sits at 39°), never gold or yellow, and
     // clearly apart from the other three.
     const c4=t['claude-4'];
@@ -84,6 +81,10 @@ for(const g of ['codex','claude']){
 }
 // Codex marks have no outlines or rings.
 assert.doesNotMatch(css,/--(?:codex[\w-]*-ink|mark-ink)\b/,'no Codex ink outlines');
+// Black can't be read as text on the dark page, so Codex's text there takes the page's text colour.
+assert.ok(css.includes('[data-theme=dark] :is(.codex-card .quota-value,.codex-card .small-badge,'),'dark codex text');
+// Its black switches keep a light knob so on still reads as on.
+assert.ok(css.includes('[data-theme=dark] .codex-card .account-route input[role=switch]:checked:before{background:var(--text)}'),'dark codex switch knob');
 
 const elements=new Map();
 function element(id){

@@ -142,7 +142,7 @@ function usageProviders(u) {
 }
 function providerName(id) { return providerData().find(p=>p.id===id)?.name || id; }
 // Each known provider has its mark and colour theme (style.css), after Artificial Analysis's creator colours where it has
-// one: Codex black (dark grey in dark), Claude terracotta, Grok violet, Gemini and Antigravity Google green, Meta
+// one: Codex black, Claude terracotta, Grok violet, Gemini and Antigravity Google green, Meta
 // blue and Kimi a deeper blue; Devin teal and OpenAI-compatible APIs slate are our own. Any other provider takes the page's
 // navy and blue with its initial.
 const providerMarks = {codex:'openai', claude:'claude', xai:'xai', gemini:'gemini', meta:'meta', antigravity:'antigravity', kimi:'kimi', devin:'devin', compat:'compat'};
