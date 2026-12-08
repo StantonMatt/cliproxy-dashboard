@@ -796,7 +796,7 @@ class Requests {
   }
 }
 const busyRequest=r=>['loading','reloading','more'].includes(r.phase);
-window.RouterBoards={accountControls,register,start,update,api,openRequests,announce,resolveRange,layoutSpans,defaults,cardOrder,
+window.RouterBoards={accountControls,register,start,update,api,openRequests,announce,resolveRange,layoutSpans,defaults,cardOrder,saveOptions,
   get layout(){return S.layout;},get customizing(){return S.customizing;},get active(){return S.active;},get resizing(){return !!resize;},
   // Settings and removed-reference actions can request the same accessible editor.
   settings(id){enter();openOverlay('settings',{wid:id});}};

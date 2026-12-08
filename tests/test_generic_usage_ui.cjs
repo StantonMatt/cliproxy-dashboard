@@ -105,19 +105,24 @@ assert.match(card({availability:{state:'on_credits'}}),pill('ok','check','On cre
 const signin=card({availability:{state:'auth_required'},windows:[monthly],usage_checked_at:ago(180)});
 assert.match(signin,/Sign in required/);assert.doesNotMatch(signin,/account-state/);assert.match(signin,/64<span class="percent">/);
 
-// Antigravity is read through T3's official CLI, not the gateway: no menu, routing, router requests or gateway state.
+// Antigravity is read through T3's official CLI, not the gateway: no routing, router requests or gateway state. Gemini's
+// weekly allowance leads, its 5-hour window follows, and the Claude and GPT rows show only when the widget turns them on.
 const ag={id:'antigravity',name:'Antigravity',accent:'gemini',watch_only:true,routable:false};
+const agWindow=(group,w,five)=>({...w,kind:five?'five_hour':'seven_day',slot:group+':'+(five?'5h':'weekly'),label:group+(five?' · 5-hour':' · Weekly')});
 const agAccount={key:'antigravity',provider:'antigravity',label:'T3 Code',watch_only:true,disabled:false,availability:{state:'unknown'},
-  windows:[{...fiveHour,label:'Gemini Models · 5-hour'},{...weekly,label:'Gemini Models · Weekly'}],usage_checked_at:ago(60),usage_status:'ok'};
+  windows:[agWindow('Gemini Models',fiveHour,true),agWindow('Gemini Models',weekly),agWindow('Claude and GPT models',fiveHour,true),agWindow('Claude and GPT models',weekly)],usage_checked_at:ago(60),usage_status:'ok'};
 vm.runInContext('current.add_providers=[];',c);
 const agCard=a=>c.genericCard(ag,{...agAccount,...a},gateway);
 const watched=agCard({});
 assert.match(watched,/generic-card gemini-card" data-provider="antigravity"/);
-assert.match(watched,/<div class="quota-label">Gemini Models · 5-hour<\/div>/);
-assert.match(watched,/<span>Gemini Models · Weekly<\/span><span>60% remaining<\/span>/);
+assert.match(watched,/<div class="quota-label">Gemini Models · Weekly<\/div>[\s\S]*<span>Gemini Models · 5-hour<\/span><span>20% remaining<\/span>/);
 assert.match(watched,/<span>Updated 1m ago<\/span><\/button>(?!<span class="state-detail")/);
-assert.doesNotMatch(watched,/card-menu|requests today|Success today|Last request|route-toggle"><label|Status unknown/);
-assert.match(agCard({error:'cli_timeout',usage_status:'error'}),/Gemini Models · 5-hour · last known[\s\S]*<span>Usage read failed<\/span><\/button><span class="state-detail"[^>]*>Stale · updated 1m ago<\/span>/);
+assert.match(watched,/class="card-menu" id="menu-antigravity-antigravity"/);
+assert.doesNotMatch(watched,/Claude and GPT|requests today|Success today|Last request|route-toggle"><label|Status unknown/);
+c.fixture.layout={boards:[{id:'overview',widgets:[{type:'accounts',options:{provider:'antigravity',allLimits:true}}]}]};
+assert.deepEqual([...agCard({}).matchAll(/<span>([^<]+ · (?:5-hour|Weekly))<\/span>/g)].map(m=>m[1]),['Gemini Models · 5-hour','Claude and GPT models · 5-hour','Claude and GPT models · Weekly']);
+delete c.fixture.layout;
+assert.match(agCard({error:'cli_timeout',usage_status:'error'}),/Gemini Models · Weekly · last known[\s\S]*<span>Usage read failed<\/span><\/button><span class="state-detail"[^>]*>Stale · updated 1m ago<\/span>/);
 const signedOut=agCard({error:'not_signed_in',usage_status:'error',windows:[],usage_checked_at:null});
 assert.match(signedOut,/<div class="quota-label">Usage<\/div><div class="quota-value">—<\/div>/);
 assert.match(signedOut,/watch-state-warn[\s\S]*<span>Signed out in T3<\/span>/);

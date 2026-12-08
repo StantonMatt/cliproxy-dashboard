@@ -414,6 +414,18 @@ const expires=minutes=>new FakeDate(clock+minutes*60000).toISOString();
   assert.deepEqual(menu.querySelectorAll('[role=menuitem]').map(i=>[i.textContent,i.getAttribute('aria-disabled')]),[['Sign in againNot available for this provider','true'],['Disconnect…',null]]);
   menu.dispatch('click',{target:menu.querySelector('[data-menu-signin]')});assert.equal(dialog.open,false,'a disabled item does nothing');
   menu.dispatch('keydown',{key:'Escape'});unmount(metaButton);
+  // Antigravity's menu turns its other model groups on and off in the card's widget options.
+  const agWindows=['Gemini Models:5h','Gemini Models:weekly','Claude and GPT models:5h'].map(slot=>({slot,used:10}));
+  c.fixture.providers.push({id:'antigravity',name:'Antigravity',watch_only:true,accounts:[{key:'antigravity',provider:'antigravity',watch_only:true,windows:agWindows}]});
+  const agWidget={id:'ag',type:'accounts',options:{provider:'antigravity'}}, saved=[];
+  c.window.RouterBoards={active:'overview',layout:{boards:[{id:'overview',widgets:[agWidget]}]},saveOptions:async(w,patch)=>{saved.push(patch);Object.assign(w.options,patch);}};
+  const agButton=mount(new Node('button',{id:'menu-antigravity-antigravity','data-menu-provider':'antigravity','data-menu-key':'antigravity'}));
+  agButton.getBoundingClientRect=menuButton.getBoundingClientRect;c.openCardMenu(agButton);
+  assert.deepEqual(menu.querySelectorAll('[role=menuitem]').map(i=>i.textContent),['Show Claude and GPT models']);
+  menu.dispatch('click',{target:menu.querySelector('[data-menu-limits]')});await flush();
+  assert.equal(JSON.stringify(saved),'[{"allLimits":true}]');c.openCardMenu(agButton);
+  assert.deepEqual(menu.querySelectorAll('[role=menuitem]').map(i=>i.textContent),['Hide Claude and GPT models']);
+  menu.dispatch('keydown',{key:'Escape'});unmount(agButton);c.fixture.providers.pop();delete c.window.RouterBoards;
   // Sign in again from the menu goes straight to that provider's sign-in, over Tailscale too.
   c.openCardMenu(menuButton);
   reply(200,{session:'s-menu',provider:'xai',flow:'device',url:'https://auth.x.ai/device',user_code:'MMMM-NNNN',expires_at:expires(15)});
