@@ -2441,10 +2441,13 @@ function genericCard(p, a, gateway) {
   const renews=!key && (a.billing_editable?.renewal===true || !!a.billing?.renewal_date) ? renewalHtml(a,true) : '';
   const focus=part=>`data-access-focus="${esc(p.id+':'+a.key+':'+part)}"`;
   const until=a.availability?.retry_at && !failed && gateway.online && ['quota_exhausted','rate_limited','provider_unavailable'].includes(a.availability.state);
-  const label=availabilityLabel(a,gateway), state=(key && label==='Sign in required' ? 'Key not accepted' : label)+(until ? ` · until ${dateTime(a.availability.retry_at*1000)}` : '');
+  // Watch-only accounts (Antigravity, read through T3's official CLI) never route: their state is the usage read's.
+  const watch=a.watch_only===true, issue=watch ? {not_signed_in:'Signed out in T3',cli_missing:'Antigravity CLI missing',cli_outdated:'Antigravity CLI outdated'}[a.error] || (a.error ? 'Usage read failed' : '') : '';
+  const label=watch ? issue : availabilityLabel(a,gateway), state=(key && label==='Sign in required' ? 'Key not accepted' : label)+(until ? ` · until ${dateTime(a.availability.retry_at*1000)}` : '');
   const success=t.success_rate==null ? null : percent(t.success_rate*100), ready=state==='Ready to route';
   // A ready account with usage shows its freshness in the state spot, as Claude cards do; other states keep priority.
-  const shown=ready ? u?.stale ? u.freshness : 'Ready' : state, tone=u && ready ? u.stale ? 'warn' : 'ok' : availabilityTone(a,label);
+  const shown=watch ? issue || u?.freshness || 'Waiting for usage data' : ready ? u?.stale ? u.freshness : 'Ready' : state;
+  const tone=watch ? !issue && u && !u.stale ? 'ok' : 'warn' : u && ready ? u.stale ? 'warn' : 'ok' : availabilityTone(a,label);
   const remaining=u?.w.remaining;
   // Pace as on Codex and Claude: five-hour and weekly windows of a fresh reading on an account in use.
   const paced=!!u && !u.stale && !a.disabled && !rejected && !failed && gateway.online!==false, pacing=paced ? windowPace(u.w,remaining) : null;
@@ -2452,17 +2455,18 @@ function genericCard(p, a, gateway) {
   const hero=u ? `<div class="account-hero"><div class="quota-label">${esc(u.label)}${u.stale ? ' · last known' : ''}</div>
       <div class="quota-value">${remaining==null ? '—' : esc(number(Math.round(remaining)))+'<span class="percent">%</span>'}<span class="remaining-word">remaining</span></div>
       <div class="quota-track${pacing ? ' has-pace' : ''}" role="progressbar" aria-label="${esc(name)} ${esc(u.label)} remaining" aria-valuemin="0" aria-valuemax="100" ${remaining==null ? '' : `aria-valuenow="${Math.round(remaining)}"`}${paceValueText(pacing,remaining,f)}${heroTitle(f,pacing)}><span style="width:${remaining ?? 0}%"></span>${paceBar(pacing)}</div>
-      <div class="quota-used"${heroTitle(f,pacing)}>${f?.long ? forecastHtml(f) : `<span class="requests-today">${esc(number(requests))} ${requests===1 ? 'request' : 'requests'} today</span>`}<span class="used-figure">${u.w.used==null ? 'Waiting for usage data' : esc(percent(u.w.used))+' used'}</span>${footReset(u.w)}</div></div>`
+      <div class="quota-used"${heroTitle(f,pacing)}>${f?.long ? forecastHtml(f) : watch ? '' : `<span class="requests-today">${esc(number(requests))} ${requests===1 ? 'request' : 'requests'} today</span>`}<span class="used-figure">${u.w.used==null ? 'Waiting for usage data' : esc(percent(u.w.used))+' used'}</span>${footReset(u.w)}</div></div>`
+    : watch ? '<div class="account-hero"><div class="quota-label">Usage</div><div class="quota-value">—</div></div>'
     : `<div class="account-hero"><div class="quota-label">Requests today</div>
       <div class="quota-value">${esc(number(requests))}<span class="remaining-word">${success==null ? '' : esc(success)+' success'}</span></div></div>`;
-  const facts=u ? `<div class="reset-block allowance-reset"><span>${u.credits ? 'Credits reset' : 'Resets'}</span><strong class="countdown" data-reset="${u.w.resets_at || ''}" title="${u.w.resets_at ? esc(dateTime(u.w.resets_at*1000)) : ''}">${countdown(u.w.resets_at)}</strong></div>${renews || `<div class="reset-block"><span>Success today</span><strong>${esc(success ?? '—')}</strong></div>`}`
-    : `<div class="reset-block"><span>Last request</span><strong>${esc(lastRequest(t.last_request_at))}</strong></div>${renews}${host ? `<div class="reset-block endpoint"><span>Endpoint</span><strong title="${esc(a.base_url)}">${esc(host)}</strong></div>` : ''}`;
+  const facts=u ? `<div class="reset-block allowance-reset"><span>${u.credits ? 'Credits reset' : 'Resets'}</span><strong class="countdown" data-reset="${u.w.resets_at || ''}" title="${u.w.resets_at ? esc(dateTime(u.w.resets_at*1000)) : ''}">${countdown(u.w.resets_at)}</strong></div>${watch ? '' : renews || `<div class="reset-block"><span>Success today</span><strong>${esc(success ?? '—')}</strong></div>`}`
+    : watch ? '' : `<div class="reset-block"><span>Last request</span><strong>${esc(lastRequest(t.last_request_at))}</strong></div>${renews}${host ? `<div class="reset-block endpoint"><span>Endpoint</span><strong title="${esc(a.base_url)}">${esc(host)}</strong></div>` : ''}`;
   return `<article class="account-card generic-card ${providerAccent(p)}-card${a.disabled || rejected ? ' is-off' : ''}" data-provider="${esc(p.id)}" data-account-key="${esc(a.key)}"${key && a.auth_index ? ` data-auth-index="${esc(a.auth_index)}"` : ''}>
-      <div class="account-top"><div class="account-identity"><div class="account-name"><span title="${esc(name)}">${esc(shortName(name))}</span></div></div>${planBadge(badge,{title:planTitle})}${cardMenuButton(p.id,a,name,focus('menu'))}</div>
+      <div class="account-top"><div class="account-identity"><div class="account-name"><span title="${esc(name)}">${esc(shortName(name))}</span></div></div>${planBadge(badge,{title:planTitle})}${watch ? '' : cardMenuButton(p.id,a,name,focus('menu'))}</div>
       <div class="account-body">${hero}
       <div class="account-side">${u?.others.length ? `<div class="limit-rows">${u.others.map(w=>limitRow(w.label || 'Usage window',w,false,paced,a.fresh_until)).join('')}</div>` : ''}
       ${signin ? `<div class="account-access critical"><div class="account-access-row"><span>${icon('alert')}Sign in required</span>${reauth ? `<button type="button" class="resets-button" id="${esc(`signin-${p.id}-${a.key}`)}" data-add-provider="${esc(p.id)}" data-add-key="${esc(a.key)}" aria-haspopup="dialog">Sign in</button>` : ''}</div></div>` : ''}
-      <div class="account-bottom"><div class="account-dates">${facts}</div>${signin ? '' : statePill(shown,tone,u ? state+' · '+u.freshness : state,usageRefreshButton(p.id,a,name),`${p.id}-${a.key}${key && a.auth_index ? '-'+a.auth_index : ''}`,focus('state'))}</div>
+      <div class="account-bottom"><div class="account-dates">${facts}</div>${signin ? '' : statePill(shown,tone,u ? [state,u.freshness].filter(Boolean).join(' · ') : state,usageRefreshButton(p.id,a,name),`${p.id}-${a.key}${key && a.auth_index ? '-'+a.auth_index : ''}`,focus('state'))}</div>
       ${signin ? '' : usageRefreshNote(p.id,a)}${genericRoutingRow(p,a,gateway,key ? focus('route')+' ' : '') || reservedRoute}</div></div>
     </article>`;
 }
@@ -2493,7 +2497,7 @@ function renderProvidersContent(data) {
     section.className=`gateway generic-gateway ${accent}-gateway`;section.dataset.provider=p.id;section.dataset.accent=accent;
     section.setAttribute?.('aria-labelledby',p.id+'-heading');
     sectionSize(section,p.accounts.length);
-    section.innerHTML=`<header class="gateway-head"><div class="pool-name">${providerIcon(p)}<div><div class="gateway-title"><h2 id="${esc(p.id)}-heading">${esc(p.name)}</h2></div><div class="gateway-status">${providerStatus(p,data.gateway)}${officialStatus(data,p.id)}</div></div></div><div class="gateway-stats"><div class="pool-stat"><span>Accounts</span><strong>${p.accounts.filter(a=>a.active).length} / ${p.accounts.length}</strong></div><div class="pool-stat"><span>Via router today</span><strong id="${esc(p.id)}-today-requests">${number(stats.requests)}</strong></div><div class="pool-stat"><span>Success today</span><strong id="${esc(p.id)}-today-success">${stats.requests?percent(100*(stats.requests-stats.failures)/stats.requests):'—'}</strong></div></div></header><div class="account-grid">${layoutSort(p.id,p.accounts).map(a=>genericCard(p,a,data.gateway)).join('')}</div>`;
+    section.innerHTML=`<header class="gateway-head"><div class="pool-name">${providerIcon(p)}<div><div class="gateway-title"><h2 id="${esc(p.id)}-heading">${esc(p.name)}</h2></div><div class="gateway-status">${p.watch_only ? '' : providerStatus(p,data.gateway)}${officialStatus(data,p.id)}</div></div></div>${p.watch_only ? '' : `<div class="gateway-stats"><div class="pool-stat"><span>Accounts</span><strong>${p.accounts.filter(a=>a.active).length} / ${p.accounts.length}</strong></div><div class="pool-stat"><span>Via router today</span><strong id="${esc(p.id)}-today-requests">${number(stats.requests)}</strong></div><div class="pool-stat"><span>Success today</span><strong id="${esc(p.id)}-today-success">${stats.requests?percent(100*(stats.requests-stats.failures)/stats.requests):'—'}</strong></div></div>`}</header><div class="account-grid">${layoutSort(p.id,p.accounts).map(a=>genericCard(p,a,data.gateway)).join('')}</div>`;
   }
   if(focusId) {
     const target=$(focusId);

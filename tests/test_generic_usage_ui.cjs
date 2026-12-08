@@ -104,4 +104,23 @@ assert.match(card({availability:{state:'quota_exhausted'}}),pill('warn','alert',
 assert.match(card({availability:{state:'on_credits'}}),pill('ok','check','On credits'));
 const signin=card({availability:{state:'auth_required'},windows:[monthly],usage_checked_at:ago(180)});
 assert.match(signin,/Sign in required/);assert.doesNotMatch(signin,/account-state/);assert.match(signin,/64<span class="percent">/);
+
+// Antigravity is read through T3's official CLI, not the gateway: no menu, routing, router requests or gateway state.
+const ag={id:'antigravity',name:'Antigravity',accent:'gemini',watch_only:true,routable:false};
+const agAccount={key:'antigravity',provider:'antigravity',label:'T3 Code',watch_only:true,disabled:false,availability:{state:'unknown'},
+  windows:[{...fiveHour,label:'Gemini Models · 5-hour'},{...weekly,label:'Gemini Models · Weekly'}],usage_checked_at:ago(60),usage_status:'ok'};
+vm.runInContext('current.add_providers=[];',c);
+const agCard=a=>c.genericCard(ag,{...agAccount,...a},gateway);
+const watched=agCard({});
+assert.match(watched,/generic-card gemini-card" data-provider="antigravity"/);
+assert.match(watched,/<div class="quota-label">Gemini Models · 5-hour<\/div>/);
+assert.match(watched,/<span>Gemini Models · Weekly<\/span><span>60% remaining<\/span>/);
+assert.match(watched,/<span>Updated 1m ago<\/span><\/button>(?!<span class="state-detail")/);
+assert.doesNotMatch(watched,/card-menu|requests today|Success today|Last request|route-toggle"><label|Status unknown/);
+assert.match(agCard({error:'cli_timeout',usage_status:'error'}),/Gemini Models · 5-hour · last known[\s\S]*<span>Usage read failed<\/span><\/button><span class="state-detail"[^>]*>Stale · updated 1m ago<\/span>/);
+const signedOut=agCard({error:'not_signed_in',usage_status:'error',windows:[],usage_checked_at:null});
+assert.match(signedOut,/<div class="quota-label">Usage<\/div><div class="quota-value">—<\/div>/);
+assert.match(signedOut,/watch-state-warn[\s\S]*<span>Signed out in T3<\/span>/);
+assert.doesNotMatch(signedOut,/Last request|Requests today/);
+vm.runInContext('delete current.add_providers;',c);
 console.log('Generic usage UI: requests-today fallback, billing windows, secondary bars, freshness, stale and reset-due windows passed');

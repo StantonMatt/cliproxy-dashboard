@@ -29,7 +29,8 @@ WATCH_USER = SITE_SETTINGS['desktop_user']
 USER_UNIT_DIR = Path(site_config.desktop(SITE_SETTINGS).pw_dir) / '.config/systemd/user'
 USER_UNITS = ('claude-usage.service', 'claude-usage.timer', 'claude-redeemer.service',
               'claude-keepalive.service', 'claude-keepalive.timer',
-              'claude-b-usage.service', 'claude-b-usage.timer', 'nightly-tests.service', 'nightly-tests.timer')
+              'claude-b-usage.service', 'claude-b-usage.timer', 'antigravity-usage.service', 'antigravity-usage.timer',
+              'nightly-tests.service', 'nightly-tests.timer')
 CLAUDE_STATE = Path(site_config.desktop(SITE_SETTINGS).pw_dir) / '.local/state/personal-codex-router'
 GUARD = Path('/etc/tailscale/host-guard.nft')
 # Conversation moves need the helper, its gateway_config module, both move units
@@ -42,7 +43,7 @@ UNITS = ('backup.service', 'backup.timer', 'dashboard.service', 'move.path', 'mo
          'url.socket', 'usage.service', 'usage.timer', 'request-outcomes.service', 'request-outcomes.timer',
          'provider-status.service', 'provider-status.timer',
          'retention.service', 'retention.timer', 'release-check.service', 'release-check.timer')
-SCRIPTS = ('site_config.py', 'collect-usage.py', 'collect-request-outcomes.py', 'collect-claude-usage.py', 'collect-provider-status.py', 'claude-redeemer.py', 'claude-token-keepalive.py', 'gateway_config.py', 'move-conversations.py', 'prefer-earliest-reset.py', 'router-backup.py',
+SCRIPTS = ('site_config.py', 'collect-usage.py', 'collect-request-outcomes.py', 'collect-claude-usage.py', 'collect-antigravity-usage.py', 'collect-provider-status.py', 'claude-redeemer.py', 'claude-token-keepalive.py', 'gateway_config.py', 'move-conversations.py', 'prefer-earliest-reset.py', 'router-backup.py',
            'router-ops.py', 'router-preview.py', 'router-preview.mjs', 'renew-preview-cert.py', 'retain-usage.py',
            'check-gateway-release.py', 'run-tests.py', 'nightly-tests.py')
 CACHES = {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'}
@@ -53,6 +54,8 @@ PREVIEW_BACKUPS = Path('/var/lib/personal-codex-router-backups/preview-deploymen
 T3_USAGE_FILES = ('server.py', 'series.py', 't3_usage.py', 'providers.py', 'usage_adapters.py', 'quota_headers.py', 'subscriptions.py', 'routing_policy.py', 'operations.py', 'claude_warnings.py',
                   'account_access.py', 'account_add.py', 'account_mutations.py', 'api_keys.py', 'signin.py', 'credential_replace.py', 'request_deadline.py',
                   'availability.py', 'reset_credits.py', 'fast_mode.py', 'codex_catalog.py', 'usage_time.py', 'provider_status.py')
+ANTIGRAVITY_NOTE = ('Enable/start personal-codex-router-antigravity-usage.timer (systemd --user): '
+                    "Google's official CLI from T3 Code reads Antigravity limits; the gateway is not involved.")
 T3_USAGE_BACKUPS = Path('/var/lib/personal-codex-router-backups/t3-usage-deployments')
 DISCONNECTED = Path('/var/lib/personal-codex-router/disconnected')
 PROVIDER_STATUS_USER = 'router-provider-status'
@@ -145,13 +148,16 @@ def install_files(claude_watch_only=False, account_access_only=False, t3_usage_o
     if claude_watch_only:
         files = [(source, dest, mode) for source, dest, mode in files
                  if dest.is_relative_to(DEST / 'dashboard') or dest in (
-                     DEST / 'collect-claude-usage.py', DEST / 'claude-token-keepalive.py', DEST / 'router-preview.mjs',
+                     DEST / 'collect-claude-usage.py', DEST / 'collect-antigravity-usage.py',
+                     DEST / 'claude-token-keepalive.py', DEST / 'router-preview.mjs',
                      DEST / 'router-backup.py', DEST / 'site_config.py',
                      Path('/etc/systemd/system/personal-codex-router-preference.service'),
                      # The dashboard code it ships writes Codex credentials (ReadWritePaths).
                      Path('/etc/systemd/system/personal-codex-router-dashboard.service')) or
                  dest.name in ('personal-codex-router-claude-b-usage.service',
-                               'personal-codex-router-claude-b-usage.timer')]
+                               'personal-codex-router-claude-b-usage.timer',
+                               'personal-codex-router-antigravity-usage.service',
+                               'personal-codex-router-antigravity-usage.timer')]
     return files
 
 
@@ -525,6 +531,7 @@ def main():
         print(SCOPED_MOVE_NOTE)
         print('Reload systemd units; restart personal-codex-router-dashboard.service and configured device proxy.')
         print('Enable/start personal-codex-router-claude-b-usage.timer (systemd --user).' if SITE_SETTINGS.get('claude_b') else 'Claude B watch stays off.')
+        print(ANTIGRAVITY_NOTE)
         for source, dest, mode in files:
             print(f'Install {source.relative_to(ROOT)} -> {dest} ({mode:o})')
         for path in backup_paths(files, True):
@@ -548,6 +555,7 @@ def main():
         if SITE_SETTINGS.get('claude_b'):
             print(f'Enable/start personal-codex-router-claude-b-usage.timer for {WATCH_USER} (systemd --user).')
         print(f'Enable/start personal-codex-router-claude-keepalive.timer for {WATCH_USER} (systemd --user).')
+        print(ANTIGRAVITY_NOTE)
         print(f'Create {CLAUDE_STATE} ({WATCH_USER}, 0700); never back up the UNIX socket.')
         print(f'Enable/start personal-codex-router-claude-redeemer.service for {WATCH_USER} (systemd --user).')
         print(f'Restart personal-codex-router-claude-redeemer.service for {WATCH_USER} (systemd --user) after installing files.')
@@ -636,6 +644,7 @@ def main():
         elif (USER_UNIT_DIR / 'personal-codex-router-claude-b-usage.service').exists():
             user_command(watch_user, 'disable', '--now', 'personal-codex-router-claude-b-usage.timer',
                          'personal-codex-router-claude-b-usage.service')
+        user_command(watch_user, 'enable', '--now', 'personal-codex-router-antigravity-usage.timer')
         command('systemctl', 'daemon-reload')
         command('systemctl', 'restart', 'personal-codex-router-dashboard.service',
                 *(['personal-codex-router-preview.service'] if SITE_SETTINGS['devices'] else []))
@@ -660,6 +669,7 @@ def main():
         user_command(watch_user, 'disable', '--now', 'personal-codex-router-claude-b-usage.timer',
                      'personal-codex-router-claude-b-usage.service')
     user_command(watch_user, 'enable', '--now', 'personal-codex-router-claude-keepalive.timer')
+    user_command(watch_user, 'enable', '--now', 'personal-codex-router-antigravity-usage.timer')
     user_command(watch_user, 'enable', '--now', 'personal-codex-router-nightly-tests.timer')
     user_command(watch_user, 'enable', '--now', 'personal-codex-router-claude-redeemer.service')
     user_command(watch_user, 'restart', 'personal-codex-router-claude-redeemer.service')

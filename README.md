@@ -152,6 +152,8 @@ The final `Fast-mode plugin:` step reports a build/install/hot-reload verificati
 - **System:** gateway status, routing and affinity settings, recording status and advanced management.
 - The theme button switches between dark and light and remembers the browser's preference.
 
+The Antigravity card shows T3 Code's Antigravity limits, read with Google's official CLI rather than the gateway; see [Antigravity usage](docs/antigravity-usage.md).
+
 Unknown allowance is shown as unavailable. Refresh failures preserve and label the last known reading. Recorded usage refreshes every 15 seconds.
 
 ## Everyday access

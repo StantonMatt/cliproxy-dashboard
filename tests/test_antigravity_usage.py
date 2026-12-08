@@ -1,0 +1,175 @@
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location('antigravity_usage', ROOT / 'scripts/collect-antigravity-usage.py')
+collector = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(collector)
+sys.path.insert(0, str(ROOT / 'dashboard'))
+spec = importlib.util.spec_from_file_location('dashboard', ROOT / 'dashboard/server.py')
+app = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(app)
+
+NOW = 1796730000
+TOKEN = 'private-test-token'
+
+
+def payload(*groups):
+    return {'status': 'SUCCESS', 'conversation_id': 'secret-conversation', 'response': 'secret text',
+            'command': {'name': 'usage', 'data': {'groups': list(groups)}}}
+
+
+def group(name, *buckets):
+    return {'name': name, 'description': 'project-123 person@example.com', 'buckets': list(buckets)}
+
+
+def bucket(window, fraction=None, reset='2026-12-08T14:56:15Z', **extra):
+    row = {'id': 'gemini-' + window, 'name': 'Limit', 'window': window, 'reset_time': reset, **extra}
+    if fraction is not None:
+        row['remaining_fraction'] = fraction
+    return row
+
+
+class AntigravityUsageTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.snapshot = self.root / 'watch/antigravity.json'
+        self.snapshot.parent.mkdir()
+        tools = self.root / 't3/tools'
+        self.binary = tools / 'versions' / ('a' * 64) / 'antigravity'
+        self.binary.parent.mkdir(parents=True)
+        self.binary.write_text('#!/bin/sh\n')
+        self.binary.chmod(0o755)
+        (tools / 'active.json').write_text(json.dumps({'releaseId': 'a' * 64}))
+        self.install(version='1.5.26')
+        self.token = self.root / 't3/providers/profile/antigravity-acp/antigravity-oauth-token'
+        self.token.parent.mkdir(parents=True)
+        self.token.write_text(json.dumps({'access_token': TOKEN}))
+        for name, value in (('TOOLS', tools), ('PROFILES', self.root / 't3/providers'),
+                            ('USAGE_HOME', self.root / 'state/antigravity-usage-home')):
+            patcher = patch.object(collector, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def install(self, version):
+        (self.binary.parent / '.install-complete.json').write_text(json.dumps({'version': version}))
+
+    def test_parser_allowlists_groups_windows_and_resets(self):
+        gemini = group('Gemini Models', bucket('weekly', .799136757850647, '2026-12-14T16:18:44.123456789Z'),
+                       bucket('5h', .9856430888175964))
+        cases = [
+            ('real shape, 5-hour first, 1970 means no reset', payload(gemini, group(
+                'Claude and GPT models', bucket('weekly', 1, '1970-01-01T00:00:00Z'), bucket('5h', 1, '1970-01-01T00:00:00Z'))),
+             [('Gemini Models', '5h', 1.44, 1796741775.0), ('Gemini Models', 'weekly', 20.09, 1797265124.123456),
+              ('Claude and GPT models', '5h', 0, None), ('Claude and GPT models', 'weekly', 0, None)]),
+            ('omitted fraction with a reset is exhausted', payload(group('G', bucket('5h'))), [('G', '5h', 100, 1796741775.0)]),
+            ('invalid buckets and names are dropped', payload(
+                group('G', bucket('monthly', .5), bucket('5h', 1.5), bucket('5h', True), bucket('5h', '0.5'),
+                      bucket('5h', .25), bucket('5h', .75), bucket('weekly', .5, 'soon')),
+                group('x' * 80, bucket('5h', .5)), group(TOKEN + '{}', bucket('5h', .5)), group(None, bucket('5h', .5))),
+             [('G', '5h', 75, 1796741775.0), ('G', 'weekly', 50, None)]),
+        ]
+        for name, raw, expected in cases:
+            with self.subTest(name):
+                rows = collector.parse_usage(raw)
+                self.assertEqual([(w['group'], w['window'], w['used'], w['resets_at']) for w in rows], expected)
+                self.assertEqual({tuple(w) for w in rows}, {('group', 'window', 'used', 'remaining', 'resets_at')})
+        for raw, error in ((None, 'parse'), ({'status': 'ERROR'}, 'parse'), (payload(group('G', bucket('day', .5))), 'no_usage_data')):
+            with self.subTest(error=error), self.assertRaisesRegex(ValueError, error):
+                collector.parse_usage(raw)
+
+    def test_collect_states_keep_last_good_reading_and_skip_google_without_sign_in(self):
+        good = payload(group('Gemini Models', bucket('5h', .9)))
+        first = collector.collect(self.snapshot, NOW, run=lambda binary, token: good)
+        self.assertEqual(first['status'], 'ok')
+        self.assertEqual(oct(self.snapshot.stat().st_mode & 0o777), '0o640')
+        text = self.snapshot.read_text()
+        for secret in (TOKEN, 'secret', 'project-123', 'example.com', 'Limit'):
+            self.assertNotIn(secret, text)
+
+        def fail(code):
+            def run(binary, token):
+                raise ValueError(code)
+            return run
+
+        def unused(binary, token):
+            raise AssertionError('no CLI run expected')
+
+        cases = [('timeout', fail('cli_timeout'), None, 'cli_timeout'),
+                 ('unknown failure text is not published', fail('token ' + TOKEN), None, 'cli_error'),
+                 ('outdated CLI', unused, '1.5.21', 'cli_outdated'),
+                 ('missing CLI', unused, 'broken', 'cli_missing')]
+        for name, run, version, error in cases:
+            with self.subTest(name):
+                self.install(version or '1.5.26')
+                data = collector.collect(self.snapshot, NOW + 600, run=run)
+                self.assertEqual((data['status'], data['error']), ('error', error))
+                self.assertEqual((data['windows'], data['measured_at']), (first['windows'], first['measured_at']))
+                self.assertNotIn(TOKEN, self.snapshot.read_text())
+        self.install('1.5.26')
+        self.token.unlink()
+        data = collector.collect(self.snapshot, NOW + 1200, run=unused)
+        self.assertEqual((data['error'], data['windows'], data['measured_at']), ('not_signed_in', [], None))
+        with patch.object(collector, 'PROFILES', self.root / 'missing'):
+            self.assertIsNone(collector.collect(self.root / 'none.json', NOW, run=unused))
+        self.assertFalse((self.root / 'none.json').exists())
+
+    def test_cli_runs_like_t3_with_a_private_token_copy(self):
+        probe = self.root / 'probe.json'
+        self.binary.write_text(f'''#!{sys.executable}
+import json, os, sys
+home = os.environ['HOME']
+token = os.path.join(home, '.gemini/antigravity-cli/antigravity-oauth-token')
+json.dump({{'args': sys.argv[1:], 'cwd': os.getcwd(), 'env': dict(os.environ), 'stdin': sys.stdin.read(),
+           'token': open(token).read(), 'modes': [oct(os.stat(p).st_mode & 0o777) for p in (home, os.path.dirname(token), token)]}},
+          open({str(probe)!r}, 'w'))
+print(json.dumps({{'command': {{'data': {{'groups': [{{'name': 'G', 'buckets': [{{'window': 'weekly', 'remaining_fraction': 0.5}}]}}]}}}}}}))
+''')
+        with patch.dict(os.environ, {'SECRET_ENV': 'x'}, clear=False):
+            os.environ.pop('SSH_CONNECTION', None)
+            data = collector.collect(self.snapshot, NOW)
+        seen = json.loads(probe.read_text())
+        self.assertEqual(data['windows'], [{'group': 'G', 'window': 'weekly', 'used': 50.0, 'remaining': 50.0, 'resets_at': None}])
+        self.assertEqual(seen['args'], ['usage', '--json'])
+        self.assertEqual((seen['cwd'], seen['env']['HOME']), (str(collector.USAGE_HOME), str(collector.USAGE_HOME)))
+        self.assertEqual(set(seen['env']) - {'LC_CTYPE'}, {'PATH', 'HOME', 'AGY_ACP_FORCE_FILE_STORAGE',
+                                                         'AGY_CLI_DISABLE_AUTO_UPDATE', 'SSH_CONNECTION'})
+        self.assertEqual((seen['stdin'], seen['token'], seen['modes']), ('', self.token.read_text(), ['0o700'] * 2 + ['0o600']))
+        self.assertEqual(self.token.read_text(), json.dumps({'access_token': TOKEN}))
+
+    def test_dashboard_reads_only_the_sanitized_snapshot(self):
+        self.snapshot.write_text(json.dumps({'status': 'ok', 'error': None, 'measured_at': '2026-12-08T10:00:00+00:00',
+            'cli_version': '1.5.26', 'email': 'person@example.com', 'windows': [
+                {'group': 'Gemini Models', 'window': '5h', 'used': 1.44, 'remaining': 98.56, 'resets_at': 1796741775.0},
+                {'group': 'Gemini Models', 'window': 'weekly', 'used': 120, 'resets_at': 0},
+                {'group': 'Bad <b>', 'window': '5h', 'used': 1}, {'group': 'G', 'window': 'daily', 'used': 1},
+                {'group': 'G', 'window': '5h', 'used': '1'}]}))
+        with patch.object(app, 'CLAUDE_USAGE', self.snapshot.with_name('claude.json')):
+            account = app.antigravity_group()['accounts'][0]
+            self.assertEqual([(w['label'], w['kind'], w['slot'], w['used'], w['used_pct'], w['seconds'], w['resets_at'])
+                              for w in account['windows']], [
+                ('Gemini Models · 5-hour', 'five_hour', 'Gemini Models:5h', 1.44, 1.44, 18000, 1796741775.0),
+                ('Gemini Models · Weekly', 'seven_day', 'Gemini Models:weekly', 100, 100, 604800, None)])
+            self.assertEqual((account['usage_status'], account['error'], account['fresh_until'], account['watch_only']),
+                             ('ok', None, '2026-12-08T10:25:00+00:00', True))
+            self.assertNotIn('person@example.com', json.dumps(account))
+            groups = app.provider_groups({'inventory': []}, [])
+            self.assertEqual([(g['id'], g['accent'], g['routable']) for g in groups], [('antigravity', 'gemini', False)])
+            for error, shown in (('not_signed_in', 'not_signed_in'), ('<script>', None)):
+                self.snapshot.write_text(json.dumps({'status': 'error', 'error': error, 'windows': []}))
+                account = app.antigravity_group()['accounts'][0]
+                self.assertEqual((account['error'], account['usage_status'], account['active']), (shown, 'error', False))
+            self.snapshot.unlink()
+            self.assertIsNone(app.antigravity_group())
+
+
+if __name__ == '__main__':
+    unittest.main()
