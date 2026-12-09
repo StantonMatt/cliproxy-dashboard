@@ -69,6 +69,32 @@ class ClaudeRoutingTests(unittest.TestCase):
         with self.assertRaises(p.DataHold):
             p.eligible_accounts(data, NOW, provider='claude')
 
+    def test_preferred_account_ignores_another_accounts_unreadable_quota(self):
+        emails = [f'claude{i}@example.test' for i in range(4)]
+        rows = [dict(type='claude', email=e, name=f'claude-{i}.json', auth_index=f'claude-{i}')
+                for i, e in enumerate(emails)]
+        expired = [{'kind': 'seven_day', 'remaining': 50, 'resets_at': NOW - 3600}]
+        breaks = ({'status': 'error'}, {'error': 'read failed'}, {'checked_at': p.stamp(NOW - 7200), 'windows': expired})
+        for change in breaks:
+            data = {'gateway': {'online': True, 'checked_at': p.stamp(NOW), 'claude_accounts': [
+                dict(r, _gateway_usage=dict(provider='claude', key=r['name'], auth_index=r['auth_index'],
+                     email=r['email'], id=r['auth_index'], status='ok', checked_at=p.stamp(NOW),
+                     windows=[{'kind': 'seven_day', 'remaining': 50, 'resets_at': NOW + 100000}]))
+                for r in rows]}, 'watch_accounts': []}
+            usage = lambda i: data['gateway']['claude_accounts'][i]['_gateway_usage']
+            usage(1).update(change)
+            preferred = {'mode': 'preferred-account', 'preferred_email': emails[2]}
+            with self.subTest(change=change):
+                plan = p.selected_plan(preferred, data, NOW, provider='claude', inventory=rows)
+                self.assertEqual((plan['preferred_email'], plan['reason']), (emails[2], None))
+                self.assertEqual(plan['priorities'], {e: 100 if e == emails[2] else 0 for e in emails})
+                for mode in ('earliest-weekly-reset', 'highest-remaining-quota'):
+                    with self.assertRaises(p.DataHold):
+                        p.selected_plan({'mode': mode}, data, NOW, provider='claude', inventory=rows)
+                usage(2).update(change)  # The preferred account's own bad reading still holds.
+                with self.assertRaises(p.DataHold):
+                    p.selected_plan(preferred, data, NOW, provider='claude', inventory=rows)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -554,7 +580,7 @@ class ClaudeRoutingTests(unittest.TestCase):
         before = copy.deepcopy(self.rows)
         self.writes.clear()
         stale = overview()
-        stale['watch_accounts'][0]['checked_at'] = p.stamp(NOW+1)
+        stale['watch_accounts'][1]['checked_at'] = p.stamp(NOW+1)
         self.assertEqual(self.reconcile(data=stale)['status'], 'held')
         self.assertEqual(self.rows, before)
         self.assertFalse(self.writes)

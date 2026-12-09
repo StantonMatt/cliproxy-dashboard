@@ -51,7 +51,10 @@ status as they are, and the card reads "Just reset · updating" instead of
 the new reading arrives. A reading that still has not come after ten minutes, a
 read error, or a routing choice made during the gap is held as before. Disabled accounts are excluded before checking their usage.
 Preferred-account mode uses the same eligibility checks and can prefer the other
-account when the selected account is disabled or exhausted. One exception
+account when the selected account is disabled or exhausted. While the selected
+account is usable, another account's unreadable or stale usage only excludes
+that account (2026-12-09); the holds above still apply to the selected account
+and to falling back to another one. One exception
 (2026-11-16): an account whose only used-up allowance is a model's own weekly
 window, such as Fable, still counts for routing in every mode, ranked by its
 all-model weekly window as usual. With `model-level-cooling` the gateway blocks
