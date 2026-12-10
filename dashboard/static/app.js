@@ -1004,10 +1004,13 @@ function renderWatch(data) {
   renderWatchContent(data);
   distributeCards();restoreSplitFocus(focus);
 }
+function claudeCards(data) {
+  const group = data.providers?.find(p=>p.id==='claude');
+  return data.providers ? (group?.accounts || []).filter(a=>!isKeyAccount(a)).map(a=>({...a,id:a.watch_id || a.key})) : Array.isArray(data.watch_accounts) ? data.watch_accounts : [];
+}
 function renderWatchContent(data) {
   // API-key accounts get the simple card (genericCard); everything else here is about subscription allowances.
-  const group = data.providers?.find(p=>p.id==='claude'), keys = (group?.accounts || []).filter(isKeyAccount);
-  const accounts = data.providers ? (group?.accounts || []).filter(a=>!isKeyAccount(a)).map(a=>({...a,id:a.watch_id || a.key})) : Array.isArray(data.watch_accounts) ? data.watch_accounts : [];
+  const group = data.providers?.find(p=>p.id==='claude'), keys = (group?.accounts || []).filter(isKeyAccount), accounts = claudeCards(data);
   reconcileClaude(accounts);
   $('watch-section').hidden = data.providers ? !data.providers.some(p=>p.id==='claude') : !accounts.length && !data.gateway?.claude_accounts?.length && !data.gateway?.claude_preference?.saved_mode;
   const routes = data.gateway?.claude_accounts, activeKeys = keys.filter(a=>a.active!==false && !a.disabled).length;
@@ -1760,7 +1763,7 @@ async function saveClaudeAccountRouting(id, enabled, confirmed=false) {
   if(!a || claudeRoutingState(a)==null || current?.read_only || failed || current?.gateway.online!==true || claudeRoutePending.has(id))return;
   const identity=a.routing_id, focus='claude-route-'+id;
   if(confirmed && !claudeRouteConfirm.has(identity))return;
-  const others=(current.watch_accounts || []).some(b=>b.id!==id && claudeRoutable(b));
+  const others=claudeCards(current).some(b=>b.id!==id && claudeRoutable(b));
   if(!enabled && !confirmed && !others){claudeRouteConfirm.add(identity);claudeNextFocus='claude-route-keep-'+id;renderWatch(current);return;}
   claudeRouteConfirm.delete(identity);claudeRouteErrors.delete(id);claudeRouteErrorState.delete(id);
   if(operationFocus(focus))claudeNextFocus=focus;
