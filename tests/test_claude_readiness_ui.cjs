@@ -293,6 +293,12 @@ test('automatic recovery result is shown with its completion time',()=>{
   h.render();assert.match(h.get('watch-grid').innerHTML,/Cooldown cleared automatically at/);
   assert.equal(h.c.cooldownRecoveryHtml({cooldown_recovery:{outcome:'failed'}}),'');
 });
+test('an added account that is ready lets another be turned off without the last-ready prompt',async()=>{
+  const h=harness(),[a,b]=h.data.watch_accounts;b.windows[1].remaining=0;
+  h.data.providers=[{id:'claude',accounts:[a,b,{...a,id:undefined,watch_id:undefined,key:'claude-added',email:'c@example.test',routing_id:'e'.repeat(64)}]}];
+  await h.c.saveClaudeAccountRouting('claude',false);
+  assert.equal(h.sent.length,1);assert.equal(h.run("claudeRouteConfirm.size"),0);
+});
 (async()=>{let failures=0;for(const [name,fn] of tests){try{await fn();}catch(error){failures++;console.error(name,error);}}
   console.log(`Claude readiness UI: ${tests.length-failures}/${tests.length} passed`);if(failures)process.exitCode=1;
 })().catch(error=>{console.error(error);process.exitCode=1;});
