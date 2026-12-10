@@ -90,7 +90,14 @@ identity-bound readback. Disabling the last confirmed routable Claude account
 requires confirmation. Unknown or stale allowance on the other account also
 requires confirmation. A disabled preferred account is excluded and the saved
 policy can choose the other eligible account. Codex credentials are never targets
-of this endpoint.
+of this endpoint. Turning the switch off offers Stop now (disable at once, cutting
+running chats) or Let them finish (2026-12-10): the account stays enabled at
+priority -1, below every other account in every mode, so the gateway keeps its
+pinned sessions (bindings outrank priority) while new ones go elsewhere; with no
+other usable account it still takes new sessions as the last fallback. The
+minute timer disables it once the usage database shows no request on it for the
+1-hour session-affinity TTL. Drain state is `draining.json` in the Claude state
+directory.
 CLIProxyAPI 8.0.30 has no conditional mutation API, so identity checks immediately
 before a status or priority PATCH and identity-bound readback detect replacements
 but cannot eliminate a replacement between the final GET and PATCH.

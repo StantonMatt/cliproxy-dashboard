@@ -28,6 +28,10 @@ PROVIDERS = {
     'codex': {'modes': MODES, 'default': 'earliest-weekly-reset'},
     'claude': {'modes': MODES, 'default': 'earliest-weekly-reset'},
 }
+# A draining Claude account keeps its pinned sessions (the gateway reuses a binding at any
+# priority) but sits below every other tier for new ones, until the binding TTL passes idle.
+DRAIN = -1
+DRAIN_IDLE = 3600  # The gateway's session-affinity-ttl.
 
 
 def inventory_snapshot(call=None):
@@ -441,6 +445,49 @@ def set_routing_linked(linked, deadline=None):
     return {'linked': linked}
 
 
+def drains(state_dir=None):
+    """Draining Claude accounts as {email: started epoch}; a damaged file ends every drain."""
+    try:
+        value = json.loads(((state_path('claude') if state_dir is None else state_dir) / 'draining.json').read_text())
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError, UnicodeError):
+        return {}
+
+
+def last_request(auth_index):
+    """Newest request time on one credential from the dashboard's request history, or None."""
+    req = Request(f'http://127.0.0.1:8320/api/requests?provider=claude&limit=1&account={auth_index}',
+                  headers={'X-Router-Request': '1'})
+    with urlopen(req, timeout=15) as response:
+        rows = json.load(response)['rows']
+    return dt.datetime.fromisoformat(rows[0]['timestamp']) if rows else None
+
+
+def finish_drains(call, inventory, state_dir=None, now=None):
+    """Turn off each draining account once no request has used it for the binding TTL."""
+    state_dir = state_path('claude') if state_dir is None else state_dir
+    if not drains(state_dir):
+        return
+    now = time.time() if now is None else now
+    with controller_flock(state_dir=state_dir):
+        draining, rows = drains(state_dir), records(provider='claude', inventory=inventory)
+        try:
+            for email, since in list(draining.items()):
+                row = rows.get(email)
+                if row and row.get('disabled') is not True:
+                    # The dashboard owns the usage database; this service cannot open its WAL read-only.
+                    latest = last_request(row['auth_index'])
+                    if now - max(since, latest.timestamp() if latest else 0) < DRAIN_IDLE:
+                        continue
+                    call('/auth-files/status', {'name': row['name'], 'auth_index': row['auth_index'],
+                                                'disabled': True}, 'PATCH')
+                    if not runtime_matches(records(call, 'claude').get(email, {}), {'disabled': True}):
+                        raise Hold('Gateway has not confirmed the finished drain')
+                del draining[email]
+        finally:
+            write_json(state_dir / 'draining.json', draining)
+
+
 def apply_plan(plan, call, state_dir, provider='codex', inventory=None):
     inventory = inventory_snapshot(call) if inventory is None else inventory
     emails = identities(provider, inventory)
@@ -450,7 +497,7 @@ def apply_plan(plan, call, state_dir, provider='codex', inventory=None):
                                   for email, row in rows.items()):
         raise Hold('Claude account was disabled before priority promotion')
     for row in rows.values():
-        if row.get('priority') not in (None, 0, 100):
+        if row.get('priority') not in (None, 0, 100) + ((DRAIN,) if provider == 'claude' else ()):
             raise Hold('Unexpected manual priority; policy did not overwrite it')
     baseline_path = state_dir / 'baseline.json'
     if baseline_path.exists():
@@ -631,7 +678,7 @@ def reconcile(overview, selected=None, call=request, state_dir=None, provider='c
         if config.get('routing', {}).get('strategy') != 'round-robin':
             raise Hold('Gateway strategy changed; inspect before applying priorities')
         rows = records(provider=provider, inventory=inventory)
-        if provider == 'claude' and any(row.get('priority') not in (None, 0, 100) for row in rows.values()):
+        if provider == 'claude' and any(row.get('priority') not in (None, 0, 100, DRAIN) for row in rows.values()):
             raise Hold('Unexpected manual priority; policy did not overwrite it')
         if selected is not None:
             write_json(state_dir / 'selection.json', wanted)
@@ -674,13 +721,18 @@ def reconcile(overview, selected=None, call=request, state_dir=None, provider='c
             gateway = overview.get('gateway', {})
             # Fresh inventory owns runtime identity and state; cached usage must
             # be rebound before gateway/watch precedence selects an observation.
+            # A draining account is never chosen; it is planned below every other account.
+            draining = drains(state_dir)
             claude_accounts = usage_adapters.bind_claude_usage(
-                [dict(row) for row in rows.values()], gateway.get('usage_accounts', []))
+                [dict(row, disabled=True) if row['email'] in draining else dict(row) for row in rows.values()],
+                gateway.get('usage_accounts', []))
             overview = {**overview, 'gateway': {**gateway, 'claude_accounts': claude_accounts}}
         winners = [e for e in emails if rows[e].get('priority') == 100]
         current = winners[0] if len(winners) == 1 else None
         try:
             plan = selected_plan(wanted, overview, now, current, provider, inventory)
+            if provider == 'claude':
+                plan['priorities'].update({e: DRAIN for e in draining if e in plan['priorities']})
         except Hold as error:
             if (isinstance(error, ResetHold) and selected is None and previous.get('status') == 'active'
                     and previous.get('policy') == wanted['mode']
@@ -713,6 +765,10 @@ def reconcile_providers():
         pass  # Each policy reports a hold and retains its saved selection.
     inventory = inventory_snapshot()
     results, failed = {}, False
+    try:
+        finish_drains(request, inventory)
+    except Exception:
+        failed = True  # Drains stay on; the next tick retries.
     for provider in PROVIDERS:
         if provider == 'claude' and not (state_path(provider) / 'selection.json').exists():
             results[provider] = {'status': 'unchanged', 'reason': 'No Claude selection saved'}

@@ -58,7 +58,7 @@ let claudeRoutingSaving = false;
 let routingAllSaving = false, routingLinkSaving = false, routingEpoch = 0, loadDone = Promise.resolve();
 let routingChoice = null;
 const routingRetry = new Map();
-const claudeRoutePending = new Set(), claudeRouteErrors = new Map(), claudeRouteConfirm = new Set();
+const claudeRoutePending = new Set(), claudeRouteErrors = new Map(), claudeRouteConfirm = new Set(), claudeRouteChoice = new Set();
 const claudeRouteErrorState = new Map();
 let claudeNextFocus = '';
 let resetModalAccount = null, resetConfirmCredit = null, resetModalMessage = '', resetModalKey = '', resetModalWatch = false;
@@ -827,7 +827,7 @@ function claudeUsageFresh(a, now=Date.now()) {
     windows.every(w=>quotaWindowFresh({...w,usage_source:w.usage_source || a.usage_source},a.checked_at,now,a.fresh_until,w.kind!=='weekly_model'));
 }
 function claudeRoutingState(a) {
-  return a.routing_id && typeof a.routing_enabled === 'boolean' ? a.routing_enabled : null;
+  return a.routing_id && typeof a.routing_enabled === 'boolean' ? a.routing_enabled && a.routing_draining !== true : null;
 }
 function claudeReadiness(a) {
   const enabled = claudeRoutingState(a);
@@ -911,7 +911,7 @@ function pickPlan(button) {
 }
 function reconcileClaude(accounts, generation=null) {
   const ids = new Set(accounts.map(a => a.id)), identities = new Set(accounts.filter(a => claudeRoutingState(a) != null).map(a => a.routing_id));
-  for (const id of claudeRouteConfirm) if (!identities.has(id)) claudeRouteConfirm.delete(id);
+  for (const set of [claudeRouteConfirm, claudeRouteChoice]) for (const id of set) if (!identities.has(id)) set.delete(id);
   for (const [id, state] of claudeRouteErrorState) {
     const a = accounts.find(a => a.id === id);
     if (!a || a.routing_id !== state.identity || generation > state.after && claudeRoutingState(a) === state.enabled) {
@@ -930,7 +930,8 @@ function claudeRoutingRow(a) {
   const disabled = !known || current?.read_only || offline || pending;
   const title = loading ? 'Checking routing' : !known ? 'Account identity not verified' : current?.read_only ? 'Change routing from your computer dashboard' : offline ? 'Gateway unreachable' : '';
   return `<div class="account-route"><span class="route-toggle"><label for="claude-route-${esc(a.id)}">Use for routing</label><input id="claude-route-${esc(a.id)}" data-claude-route="${esc(a.id)}" type="checkbox" role="switch" ${loading || !known ? 'class="unknown" aria-checked="mixed"' : enabled ? 'checked' : ''} ${disabled ? 'disabled' : ''} ${pending ? 'aria-busy="true"' : ''} ${title ? `title="${title}"` : ''}></span></div>
-    ${claudeRouteConfirm.has(a.routing_id) ? `<div class="route-confirm" role="alert"><span>No other Claude account is ready.</span><div><button type="button" class="reset-primary confirm" id="claude-route-off-${esc(a.id)}" data-claude-route-off="${esc(a.id)}">Turn off</button><button type="button" class="reset-cancel" id="claude-route-keep-${esc(a.id)}" data-claude-route-keep="${esc(a.id)}">Keep on</button></div></div>` : ''}
+    ${claudeRouteConfirm.has(a.routing_id) || claudeRouteChoice.has(a.routing_id) ? `<div class="route-confirm" role="alert"><span>${claudeRouteConfirm.has(a.routing_id) ? 'No other Claude account is ready.' : 'Running chats'}</span><div><button type="button" class="reset-primary confirm" id="claude-route-off-${esc(a.id)}" data-claude-route-off="${esc(a.id)}">Stop now</button><button type="button" class="reset-primary confirm" id="claude-route-drain-${esc(a.id)}" data-claude-route-drain="${esc(a.id)}">Let them finish</button><button type="button" class="reset-cancel" id="claude-route-keep-${esc(a.id)}" data-claude-route-keep="${esc(a.id)}">Keep on</button></div></div>`
+      : a.routing_draining === true && known ? `<div class="route-confirm" role="status"><span>Finishing running chats</span><div><button type="button" class="reset-primary confirm" id="claude-route-off-${esc(a.id)}" data-claude-route-off="${esc(a.id)}" ${disabled ? 'disabled' : ''}>Stop now</button></div></div>` : ''}
     ${claudeRouteErrors.has(a.id) ? `<div class="fast-usage error" role="status">${esc(claudeRouteErrors.get(a.id))}</div>` : ''}`;
 }
 // Split widgets keep the actual card and its native controls. Provider renderers rebuild cards synchronously;
@@ -1758,23 +1759,23 @@ async function saveAccountRouting(id, enabled, confirmed=false) {
   routePending.delete(id);renderAccounts(current.gateway);await load();setTimeout(load,3000);
 }
 // Claude accounts use the same confirm-before-removing-the-last-routable-account flow as Codex.
-async function saveClaudeAccountRouting(id, enabled, confirmed=false) {
+async function saveClaudeAccountRouting(id, enabled, confirmed=false, drain=false) {
   const a=watchFor(id);
   if(!a || claudeRoutingState(a)==null || current?.read_only || failed || current?.gateway.online!==true || claudeRoutePending.has(id))return;
   const identity=a.routing_id, focus='claude-route-'+id;
   if(confirmed && !claudeRouteConfirm.has(identity))return;
   const others=claudeCards(current).some(b=>b.id!==id && claudeRoutable(b));
   if(!enabled && !confirmed && !others){claudeRouteConfirm.add(identity);claudeNextFocus='claude-route-keep-'+id;renderWatch(current);return;}
-  claudeRouteConfirm.delete(identity);claudeRouteErrors.delete(id);claudeRouteErrorState.delete(id);
+  claudeRouteConfirm.delete(identity);claudeRouteChoice.delete(identity);claudeRouteErrors.delete(id);claudeRouteErrorState.delete(id);
   if(operationFocus(focus))claudeNextFocus=focus;
   claudeRoutePending.add(id);renderWatch(current);
   try {
-    const result=await accountRequest('/api/claude/accounts/routing',{account_id:identity,enabled,confirmed});
+    const result=await accountRequest('/api/claude/accounts/routing',{account_id:identity,enabled,confirmed,drain});
     if(result.enabled!==enabled)throw new Error();
-    if(watchFor(id)?.routing_id===identity)watchFor(id).routing_enabled=enabled;
+    if(watchFor(id)?.routing_id===identity)Object.assign(watchFor(id),{routing_enabled:enabled||drain,routing_draining:drain});
   } catch (error) {
     if(watchFor(id)?.routing_id===identity) {
-      if(error.message==='last_ready')claudeRouteConfirm.add(identity);
+      if(error.message==='last_ready'){claudeRouteConfirm.add(identity);claudeRouteChoice.add(identity);}
       else {claudeRouteErrors.set(id,'Change not confirmed. Try again.');claudeRouteErrorState.set(id,{identity,enabled,after:fastLoadEpoch});}
     }
   }
@@ -1784,12 +1785,16 @@ async function saveClaudeAccountRouting(id, enabled, confirmed=false) {
 }
 accountEvents.addEventListener('change',event=>{
   const input=event.target.closest('[data-claude-route]');
-  if(input&&!input.disabled)saveClaudeAccountRouting(input.dataset.claudeRoute,input.checked);
+  if(!input||input.disabled)return;
+  const id=input.dataset.claudeRoute,a=watchFor(id);
+  if(input.checked||!a?.routing_id)saveClaudeAccountRouting(id,input.checked);
+  else {claudeRouteChoice.add(a.routing_id);claudeNextFocus='claude-route-keep-'+id;renderWatch(current);}
 });
 accountEvents.addEventListener('click',event=>{
-  const off=event.target.closest('[data-claude-route-off]'), keep=event.target.closest('[data-claude-route-keep]');
-  if(off)saveClaudeAccountRouting(off.dataset.claudeRouteOff,false,true);
-  if(keep){claudeRouteConfirm.delete(watchFor(keep.dataset.claudeRouteKeep)?.routing_id);claudeNextFocus='claude-route-'+keep.dataset.claudeRouteKeep;renderWatch(current);}
+  const off=event.target.closest('[data-claude-route-off],[data-claude-route-drain]'), keep=event.target.closest('[data-claude-route-keep]');
+  if(off){const id=off.dataset.claudeRouteOff||off.dataset.claudeRouteDrain;
+    saveClaudeAccountRouting(id,false,claudeRouteConfirm.has(watchFor(id)?.routing_id),!!off.dataset.claudeRouteDrain);}
+  if(keep){const rid=watchFor(keep.dataset.claudeRouteKeep)?.routing_id;claudeRouteConfirm.delete(rid);claudeRouteChoice.delete(rid);claudeNextFocus='claude-route-'+keep.dataset.claudeRouteKeep;renderWatch(current);}
 });
 accountEvents.addEventListener('change',event=>{
   const input=event.target.closest('[data-route-account]');

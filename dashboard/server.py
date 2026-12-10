@@ -765,11 +765,13 @@ def claude_routing_projection(files, checked_at):
         verified = claude_routing_records(lambda _: {'files': files})
     except routing_policy.Hold:
         verified = {}
+    draining = routing_policy.drains()
     return [dict({k: f.get(k) for k in ('name', 'auth_index', 'email', 'priority', 'disabled', 'status')},
                  key=f.get('name'), provider='claude', priority_checked_at=checked_at,
                  routing_id=account_access.claude_routing_id(f) if f.get('email') in verified else None,
                  routing_enabled=(f.get('disabled') is not True and f.get('status') != 'disabled')
                                  if f.get('email') in verified else None,
+                 routing_draining=f.get('email') in draining and f.get('disabled') is not True,
                  runtime_available=routing_policy.claude_runtime_available(f))
             for f in files if f.get('type') == 'claude' and not api_keys.is_api_key_row(f)]
 
@@ -1216,7 +1218,8 @@ class GatewayState:
         threading.Thread(target=self.signin_changed, args=(account_id,), daemon=True).start()
         return {'enabled': enabled}
 
-    def set_claude_routing_enabled(self, account_id, enabled, confirmed=False, deadline=None):
+    def set_claude_routing_enabled(self, account_id, enabled, confirmed=False, deadline=None, drain=False):
+        """drain turns an account off for new sessions only; the controller disables it once idle."""
         deadline = deadline or RequestDeadline()
         call = deadline.wrap(api)
         with deadline.lock(self.lifecycle_lock):
@@ -1235,6 +1238,8 @@ class GatewayState:
                 current = rows.get(record['email'])
                 if not current or account_access.claude_routing_id(current) != account_id:
                     raise signin.AccessError('account_changed')
+                draining = routing_policy.drains()
+                drain = drain and not enabled and current.get('disabled') is not True
                 if not enabled and current.get('disabled') is not True and not confirmed:
                     now = time.time()
                     with deadline.lock(self.lock):
@@ -1243,7 +1248,8 @@ class GatewayState:
                                             # The target's quota does not establish whether
                                             # the other credential remains routable.
                                             'claude_accounts': usage_adapters.bind_claude_usage(
-                                                [dict(r, disabled=True) if r is current else r for r in rows.values()],
+                                                [dict(r, disabled=True) if r is current or r['email'] in draining else r
+                                                 for r in rows.values()],
                                                 cached_usage)},
                                 'watch_accounts': watched if watched is not None else watch_accounts()}
                     try:
@@ -1258,12 +1264,23 @@ class GatewayState:
                         or current.get('email') != record.get('email')
                         or account_access.claude_routing_id(current) != account_id):
                     raise signin.AccessError('account_changed')
-                call('/auth-files/status', {'name': current['name'], 'auth_index': current['auth_index'],
-                                           'disabled': not enabled}, method='PATCH')
+                expected = {'disabled': not enabled and not drain}
+                if drain or current.get('priority') == routing_policy.DRAIN:
+                    # Draining sits below every account; ending a drain returns it to neutral.
+                    expected['priority'] = routing_policy.DRAIN if drain else 0
+                    call('/auth-files/fields', {'name': current['name'], 'priority': expected['priority']}, method='PATCH')
+                if not drain:
+                    call('/auth-files/status', {'name': current['name'], 'auth_index': current['auth_index'],
+                                               'disabled': not enabled}, method='PATCH')
+                if drain:
+                    draining[record['email']] = time.time()
+                else:
+                    draining.pop(record['email'], None)
+                routing_policy.write_json(routing_policy.state_path('claude') / 'draining.json', draining)
                 actual_rows = claude_routing_records(call)
                 actual = actual_rows.get(record['email'])
                 if (not actual or account_access.claude_routing_id(actual) != account_id
-                        or not account_access.runtime_matches(actual, {'disabled': not enabled})):
+                        or not account_access.runtime_matches(actual, expected)):
                     raise routing_policy.Hold('Account status readback did not match')
                 # Publish the confirmed readback without waiting for the quota poll.
                 projected = claude_routing_projection(list(actual_rows.values()), utcnow())
@@ -1272,7 +1289,7 @@ class GatewayState:
                     self.data['claude_accounts'] = projected
         if (routing_policy.state_path('claude') / 'selection.json').exists():
             threading.Thread(target=self.claude_routing_changed, daemon=True).start()
-        return {'enabled': enabled}
+        return {'enabled': enabled, 'draining': True} if drain else {'enabled': enabled}
 
     def claude_routing_changed(self):
         try:
@@ -2162,7 +2179,7 @@ class Handler(BaseHTTPRequestHandler):
                              for a in watched) == 1
                 runtime = matches[0] if len(matches) == 1 and unique else {}
                 account.update(key=runtime.get('key'), routing_id=runtime.get('routing_id'),
-                               routing_enabled=runtime.get('routing_enabled'),
+                               routing_enabled=runtime.get('routing_enabled'), routing_draining=runtime.get('routing_draining'),
                                runtime_available=routing_policy.claude_runtime_available(runtime) if runtime else None)
             usage = usage_summary(start, DB, self.server.state.fast_modes, gateway)
             data = {'generated_at': utcnow(), 'gateway': gateway,
@@ -2402,13 +2419,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not 0 < size <= 1024 or self.headers.get('Content-Type') != 'application/json':
                     raise ValueError()
                 data = json.loads(self.read_body(size, deadline))
-                if (not isinstance(data, dict) or set(data) != {'account_id', 'enabled', 'confirmed'}
+                if (not isinstance(data, dict) or set(data) - {'drain'} != {'account_id', 'enabled', 'confirmed'}
                         or not isinstance(data['account_id'], str)
                         or not re.fullmatch(r'[a-f0-9]{64}', data['account_id'])
-                        or type(data['enabled']) is not bool or type(data['confirmed']) is not bool):
+                        or type(data['enabled']) is not bool or type(data['confirmed']) is not bool
+                        or type(data.get('drain', False)) is not bool):
                     raise ValueError()
                 result = self.server.state.set_claude_routing_enabled(
-                    data['account_id'], data['enabled'], data['confirmed'], deadline=deadline)
+                    data['account_id'], data['enabled'], data['confirmed'], deadline=deadline, drain=data.get('drain', False))
                 deadline.timeout(LOCK_WAIT_SECONDS)
                 return self.send(200, json.dumps(result).encode())
             except signin.AccessError as error:
