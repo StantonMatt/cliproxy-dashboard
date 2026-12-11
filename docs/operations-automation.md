@@ -4,7 +4,8 @@ These jobs are included in the full `scripts/install-operations.py` manifest.
 Its default invocation only previews changes. For installation and updates,
 including the final fast-mode plugin step, follow the
 [README procedure](../README.md#update-an-existing-installation). Scoped dashboard/watch installers
-do not install or enable these jobs. Nothing automatically upgrades the gateway.
+do not install or enable these jobs. The gateway itself is upgraded only by the daily
+[automatic upgrade](gateway-auto-upgrade.md) timer.
 
 ## Raw usage retention
 
@@ -106,8 +107,9 @@ becomes necessary, plan an explicit maintenance window and verified backup.
 
 ## Gateway releases
 
-`personal-codex-router-release-check.timer` runs weekly on Monday at 10:00 local
-time, with up to 30 minutes of jitter. The `cliproxyapi` oneshot anonymously reads
+`personal-codex-router-release-check.service` has no timer of its own: the daily
+[gateway upgrade](gateway-auto-upgrade.md) service starts it first, at about 04:00 local
+time. The `cliproxyapi` oneshot anonymously reads
 `https://api.github.com/repos/router-for-me/CLIProxyAPI/releases?per_page=30`.
 The upstream slug is also recorded in the gateway-upgrade documents. No GitHub
 sign-in, PAT, gateway management request, download or installation is involved.
@@ -206,8 +208,8 @@ last valid catalog on a rejection; no restart is involved. A model the router
 still lacks afterwards stays in `router_pending` and sends the
 "router support is still pending" notification.
 
-**Upgrade checklist addition.** After any CLIProxyAPI upgrade, confirm the new
-release still honours `models.catalog` and `models.codex-catalog` (absolute file
+**Upgrade checklist addition.** The [automatic upgrade](gateway-auto-upgrade.md)'s smoke
+test runs this check; for a manual upgrade, confirm the new release still honours `models.catalog` and `models.codex-catalog` (absolute file
 paths): POST to the refresh endpoint above with the management key and check that
 `catalogs.catalog.source` and `catalogs.codex-catalog.source` are the overlay
 paths, refreshed, with no `error`, and that `status.json` shows an empty

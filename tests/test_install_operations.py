@@ -421,6 +421,8 @@ class InstallOperationsTests(unittest.TestCase):
             config, guard = root / 'previews.json', root / 'guard.nft'
             config.write_text('{}')
             guard.write_text('Personal project previews IPv4')
+            old_release_timer = root / 'personal-codex-router-release-check.timer'
+            old_release_timer.write_text('old timer')
             (root / 'backup.json').write_text(json.dumps({'snapshot': 'fixture'}))
             user = SimpleNamespace(pw_uid=1234, pw_gid=1235)
             ts = {'Self': {'UserID': 1}, 'Peer': {'personal': {
@@ -440,6 +442,7 @@ class InstallOperationsTests(unittest.TestCase):
             patches = [patch('sys.argv', ['install-operations.py', '--apply']),
                        patch.object(installer, 'OPS', root), patch.object(installer, 'CONFIG', config),
                        patch.object(installer, 'GUARD', guard), patch.object(installer, 'MOVE_REQUESTS', requests),
+                       patch.object(installer, 'LEGACY_RELEASE_TIMER', old_release_timer),
                        patch.object(installer.os, 'geteuid', return_value=0),
                        patch.object(installer.os, 'chown'), patch.object(Path, 'mkdir'), patch.object(Path, 'chmod'),
                        patch.object(installer.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=2345)),
@@ -458,6 +461,11 @@ class InstallOperationsTests(unittest.TestCase):
             model_watcher = stack.enter_context(patch.object(installer, 'install_model_watcher'))
             calls.attach_mock(model_watcher, 'model_watcher')
             self.assertEqual(installer.main(), 0)
+            removal = next(i for i, call in enumerate(command.call_args_list)
+                           if call.args == ('rm', '-f', str(old_release_timer)))
+            self.assertEqual(command.call_args_list[removal - 1].args,
+                             ('systemctl', 'disable', '--now', old_release_timer.name))
+            self.assertEqual(command.call_args_list[removal + 1].args, ('systemctl', 'daemon-reload'))
             watcher_index = next(i for i, call in enumerate(calls.mock_calls) if call[0] == 'model_watcher')
             self.assertGreater(watcher_index, max(i for i, call in enumerate(calls.mock_calls)
                                                   if call[0] == 'install_file'))
@@ -470,7 +478,7 @@ class InstallOperationsTests(unittest.TestCase):
             self.assertTrue(any(call.args[:3] == ('systemctl', 'enable', '--now') and
                                 'personal-codex-router-request-outcomes.timer' in call.args
                                 for call in command.call_args_list))
-            for timer in ('retention', 'release-check'):
+            for timer in ('retention', 'gateway-upgrade'):
                 self.assertTrue(any(call.args[:3] == ('systemctl', 'enable', '--now') and
                                     'personal-codex-router-' + timer + '.timer' in call.args
                                     for call in command.call_args_list))
@@ -623,7 +631,8 @@ class InstallOperationsTests(unittest.TestCase):
         paths = installer.backup_paths(files)
         for _, dest, _ in files:
             self.assertIn(dest, paths)
-        for path in (installer.ROUTING, installer.OPS, installer.WATCH, installer.CONFIG.parent, installer.GUARD):
+        for path in (installer.ROUTING, installer.OPS, installer.WATCH, installer.CONFIG.parent, installer.GUARD,
+                     *installer.LEGACY_MODEL_UNITS, installer.LEGACY_RELEASE_TIMER):
             self.assertIn(path, paths)
 
     def test_full_install_backup_keeps_credit_spending_controls(self):
