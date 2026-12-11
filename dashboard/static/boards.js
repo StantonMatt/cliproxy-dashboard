@@ -51,7 +51,7 @@ function defaults(order=[]){
       ...ids.map(id=>widget('accounts','auto',{provider:id},'','accounts-'+id)),
       widget('heading',12,{text:"Today's activity",link:'usage'},'','activity-heading'),
       widget('tokens',5,{range:'board'},'','today-tokens'),
-      widget('chart',7,{chart:'stacked',metric:'requests',group:'account',range:'board',height:'short',compare:false},'Request flow','request-flow'),
+      widget('chart',7,{chart:'grouped',metric:'requests',group:'provider',range:'board',height:'short',compare:false},'Request flow','request-flow'),
       widget('requests',12,{rows:6,link:'requests',failed:false,filters:false,more:false,range:'board'},'Recent requests','recent-requests')]},
     {id:'usage',name:'Usage',builtin:true,heading:'Recorded activity',range:'today',showRange:true,widgets:[
       widget('stat',3,{metric:'requests',range:'board',spark:false,delta:false},'','usage-requests-stat'),

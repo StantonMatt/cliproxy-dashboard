@@ -171,3 +171,39 @@ normal desktop notification linking the log path; if the session bus is
 unavailable, the failure remains in the log and user journal. A hard systemd
 timeout or process termination can precede helper notification; inspect the
 failed user unit/journal in that case.
+
+## New Codex models
+
+`codex-router-model-access.timer` (root, every five minutes) runs
+`watch-model-access.py`, which the full installer ships to
+`/opt/personal-codex-router`. Its unit, timer and catalog drop-in are host
+setup, not part of the manifest. It reads each Codex account's
+`/backend-api/codex/models` list, checking as the newer of the installed
+standalone Codex and the latest stable `@openai/codex` on npm. It then writes
+overlay catalogs to `/var/lib/codex-router-model-catalog/` (2750
+root:cliproxyapi; drop-in
+`codex-router-model-access.service.d/catalog-overlay.conf` adds it to
+`ReadWritePaths`). They hold the upstream `models.json` and
+`codex_client_models.json` from router-for-me/models (ETag-cached, fallback URL,
+last good copy kept on failure), plus every account-visible slug upstream lacks.
+In `models.json` such a slug is a copy of its newest same-family sibling (else
+the channel's top model) in each Codex channel its `available_in_plans` maps to,
+with the account's name, description, context window, reasoning levels and
+input modalities. In `codex_client_models.json` it is the account's own entry.
+Upstream entries always win. `status.json`'s `catalog_overlay` lists the slugs
+added.
+
+The gateway reads the files through `models.catalog` and `models.codex-catalog`
+in `/etc/cliproxyapi/config.yaml`. When either file changes, the watcher calls
+`POST /v8/management/routing/model-definitions/refresh` and fails unless both
+sources report the overlay path, refreshed, with no error. The gateway keeps its
+last valid catalog on a rejection; no restart is involved. A model the router
+still lacks afterwards stays in `router_pending` and sends the
+"router support is still pending" notification.
+
+**Upgrade checklist addition.** After any CLIProxyAPI upgrade, confirm the new
+release still honours `models.catalog` and `models.codex-catalog` (absolute file
+paths): POST to the refresh endpoint above with the management key and check that
+`catalogs.catalog.source` and `catalogs.codex-catalog.source` are the overlay
+paths, refreshed, with no `error`, and that `status.json` shows an empty
+`router_pending`.
