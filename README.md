@@ -20,20 +20,20 @@ Only the human can:
 
 Prerequisites: Kubuntu on x86_64 (Linux amd64) with systemd, Python 3.11+, and Node.js 22 or a newer supported LTS at `/usr/bin/node` (the optional preview unit uses that path). Kubuntu packages: `git curl ca-certificates tar python3 python3-yaml python3-bcrypt nodejs gcc libc6-dev`; `openssh-client` for SSH access and `libglib2.0-bin` for desktop notices through `gdbus`. Install Codex CLI, Claude Code and T3 Code from their official distributions if those clients are wanted. Clone this repository and run the following commands from its root. Nightly tests also require the desktop user's `~/.local/bin/heavy` scheduler, which this repository does not supply. If it is unavailable, after step 4 run `systemctl --user disable --now personal-codex-router-nightly-tests.timer` until it is provisioned.
 
-1. **Install the gateway.** Download the Linux archive matching `uname -m` from the [official 8.0.79 release](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.0.79). Verify its SHA-256 against the checksum asset on that release page before extracting. This is the example version; dashboard sign-in is validated on 8.0.30, 8.0.43, 8.0.47 and 8.0.79, not arbitrary newer releases. Keep `server.kv-store.disabled: true` from the example: session/date-pin/replay state stays in memory, avoiding a bbolt backup requirement ([decision](docs/gateway-upgrade-8.0.79-2026-11-19.md#decisions-and-material-risks)).
+1. **Install the gateway.** Download the Linux archive matching `uname -m` from the [official 8.1.12 release](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.1.12). Verify its SHA-256 against the checksum asset on that release page before extracting. This is the example version; dashboard sign-in is validated on 8.0.30, 8.0.43, 8.0.47, 8.0.79 and 8.1.12, not arbitrary newer releases. New Codex models your account can use appear before upstream's catalog lists them: the installed model watcher overlays them on the gateway catalog (`models:` in the config), which needs CLIProxyAPI 8.0.45 or newer ([details](docs/operations-automation.md#new-codex-models)). Keep `server.kv-store.disabled: true` from the example: session/date-pin/replay state stays in memory, avoiding a bbolt backup requirement ([decision](docs/gateway-upgrade-8.0.79-2026-11-19.md#decisions-and-material-risks)).
 
    On a new host, create the system user/group and directories:
 
    ```sh
    sudo useradd --system --user-group --home-dir /var/lib/cliproxyapi --shell /usr/sbin/nologin cliproxyapi
-   sudo install -d -o root -g root -m 755 /opt/cliproxyapi/8.0.79
+   sudo install -d -o root -g root -m 755 /opt/cliproxyapi/8.1.12
    sudo install -d -o root -g cliproxyapi -m 750 /etc/cliproxyapi
    sudo install -d -o cliproxyapi -g cliproxyapi -m 700 /var/lib/cliproxyapi /var/lib/cliproxyapi/auth
    sudo install -o root -g cliproxyapi -m 660 config/gateway.example.yaml /etc/cliproxyapi/config.yaml
    sudo install -o root -g root -m 644 config/cliproxyapi.example.service /etc/systemd/system/cliproxyapi.service
    ```
 
-   Install the extracted `cli-proxy-api` executable at `/opt/cliproxyapi/8.0.79/cli-proxy-api`, owned by root, mode 0755. Read the [example config](config/gateway.example.yaml) and [unit](config/cliproxyapi.example.service); keep the empty management secret for step 3. Config mode 0660 and the unit's `ReadWritePaths` let management save changes. Start this new service with `sudo systemctl daemon-reload` then `sudo systemctl enable --now cliproxyapi.service`. Do not overwrite an existing installation or restart an active gateway blindly.
+   Install the extracted `cli-proxy-api` executable at `/opt/cliproxyapi/8.1.12/cli-proxy-api`, owned by root, mode 0755. On first start 8.1 adds a generated `server.server-id` to the config. Read the [example config](config/gateway.example.yaml) and [unit](config/cliproxyapi.example.service); keep the empty management secret for step 3. Config mode 0660 and the unit's `ReadWritePaths` let management save changes. Start this new service with `sudo systemctl daemon-reload` then `sudo systemctl enable --now cliproxyapi.service`. Do not overwrite an existing installation or restart an active gateway blindly.
 
    Check: `systemctl is-active cliproxyapi.service` says `active`; `ss -ltn` shows only `127.0.0.1:8317` for this port. `/v1/models` refuses an unauthenticated request (401). Management routes are absent while the secret is empty.
 
@@ -141,7 +141,7 @@ with `python3 desktop/plasma-tray/install.py` (no sudo).
 
 ## Update an existing installation
 
-From the checkout root, run `git pull`, review the plan from `sudo python3 scripts/install-operations.py`, then run `sudo python3 scripts/install-operations.py --apply` without a scope flag. Ensure the C compiler packages `gcc libc6-dev` are installed; Go is provisioned as in setup step 4. Preserve local dashboard edits before updating: checkout edits can conflict with the pull, and the install replaces dashboard files under `/opt/personal-codex-router` with checkout copies.
+From the checkout root, run `git pull`, review the plan from `sudo python3 scripts/install-operations.py`, then run `sudo python3 scripts/install-operations.py --apply` without a scope flag. On a gateway older than CLIProxyAPI 8.0.45, upgrade it first (setup step 1) so new Codex models appear; the install otherwise skips that step and says so. Ensure the C compiler packages `gcc libc6-dev` are installed; Go is provisioned as in setup step 4. Preserve local dashboard edits before updating: checkout edits can conflict with the pull, and the install replaces dashboard files under `/opt/personal-codex-router` with checkout copies.
 
 The final `Fast-mode plugin:` step reports a build/install/hot-reload verification, `already loaded` at the current version, or `left off` for an explicit disable. `--skip-fast-mode-plugin` reports `skipped`. Exit 4 means only that final step failed; the rest stays installed. Check the build output and private plugin backup, fix compiler/download/reload errors, then rerun the full command; see [plugin recovery](docs/fast-mode-policy.md).
 
@@ -176,7 +176,7 @@ The upstream usage queue removes records when read. Records already collected pe
 
 | Component | Location / service |
 | --- | --- |
-| Separate model gateway | `cliproxyapi.service`, example CLIProxyAPI 8.0.79, loopback 8317 |
+| Separate model gateway | `cliproxyapi.service`, example CLIProxyAPI 8.1.12, loopback 8317 |
 | Dashboard backend and static site | `personal-codex-router-dashboard.service`, `/opt/personal-codex-router/dashboard`, loopback 8320 |
 | Usage collector | `personal-codex-router-usage.timer`, every 15 seconds; SQLite at `/var/lib/personal-codex-router/usage.sqlite3` |
 | Codex speed policy | Native `fast-mode-policy` plugin, included in the full install; [policy and deployment](docs/fast-mode-policy.md) |
