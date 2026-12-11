@@ -31,7 +31,7 @@ USER_UNIT_DIR = Path(site_config.desktop(SITE_SETTINGS).pw_dir) / '.config/syste
 USER_UNITS = ('claude-usage.service', 'claude-usage.timer', 'claude-redeemer.service',
               'claude-keepalive.service', 'claude-keepalive.timer',
               'claude-b-usage.service', 'claude-b-usage.timer', 'antigravity-usage.service', 'antigravity-usage.timer',
-              'nightly-tests.service', 'nightly-tests.timer')
+              'nightly-tests.service', 'nightly-tests.timer', 'publish-copy.service', 'publish-copy.timer')
 CLAUDE_STATE = Path(site_config.desktop(SITE_SETTINGS).pw_dir) / '.local/state/personal-codex-router'
 GUARD = Path('/etc/tailscale/host-guard.nft')
 # Conversation moves need the helper, its gateway_config module, both move units
@@ -43,11 +43,12 @@ UNITS = ('backup.service', 'backup.timer', 'dashboard.service', 'move.path', 'mo
          'preference.service', 'preference.timer', 'preview.service', 'preview-cert.service', 'preview-cert.timer', 'url.service',
          'url.socket', 'usage.service', 'usage.timer', 'request-outcomes.service', 'request-outcomes.timer',
          'provider-status.service', 'provider-status.timer',
-         'retention.service', 'retention.timer', 'release-check.service', 'release-check.timer',
-         'model-access.service', 'model-access.timer')
+         'retention.service', 'retention.timer', 'release-check.service',
+         'gateway-upgrade.service', 'gateway-upgrade.timer', 'model-access.service', 'model-access.timer')
 SCRIPTS = ('site_config.py', 'collect-usage.py', 'collect-request-outcomes.py', 'collect-claude-usage.py', 'collect-antigravity-usage.py', 'collect-provider-status.py', 'claude-redeemer.py', 'claude-token-keepalive.py', 'gateway_config.py', 'move-conversations.py', 'prefer-earliest-reset.py', 'router-backup.py',
            'router-ops.py', 'router-preview.py', 'router-preview.mjs', 'renew-preview-cert.py', 'retain-usage.py',
-           'check-gateway-release.py', 'run-tests.py', 'nightly-tests.py', 'watch-model-access.py')
+           'check-gateway-release.py', 'upgrade-gateway.py', 'run-tests.py', 'nightly-tests.py', 'publish-public-copy.py',
+           'watch-model-access.py')
 CACHES = {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'}
 PREVIEW_BIND = None
 PREVIEW_TLS_HOSTNAME = None
@@ -76,6 +77,7 @@ GATEWAY_CONFIG = Path('/etc/cliproxyapi/config.yaml')
 MODEL_CATALOG_GATEWAY = (8, 0, 45)
 LEGACY_MODEL_UNITS = [Path('/etc/systemd/system') / ('codex-router-model-access' + suffix)
                       for suffix in ('.timer', '.service', '.service.d')]
+LEGACY_RELEASE_TIMER = Path('/etc/systemd/system/personal-codex-router-release-check.timer')
 
 
 def fast_mode_installer():
@@ -246,7 +248,7 @@ def backup_paths(files, claude_watch_only=False, account_access_only=False, t3_u
         return [dest for _, dest, _ in files]
     if claude_watch_only:
         return [WATCH] + [dest for _, dest, _ in files]
-    return [ROUTING, OPS, WATCH, CONFIG.parent, GUARD, *LEGACY_MODEL_UNITS] + [dest for _, dest, _ in files]
+    return [ROUTING, OPS, WATCH, CONFIG.parent, GUARD, *LEGACY_MODEL_UNITS, LEGACY_RELEASE_TIMER] + [dest for _, dest, _ in files]
 
 
 def pre_apply_backup(backup, files, claude_watch_only=False, account_access_only=False, t3_usage_only=False):
@@ -622,7 +624,7 @@ def main():
         print('Will back up current runtime/settings; install backup/health timers and dashboard changes.')
         print('Install and enable/start personal-codex-router-provider-status.timer (public HTTPS feeds every five minutes).')
         print('Enable daily verified raw usage retention (90 days, private usage-archive; permanent hourly history).')
-        print('Enable weekly anonymous GitHub release checks; notices only, never auto-upgrade.')
+        print('Enable the daily gateway upgrade timer (release check, idle switch, smoke test, automatic rollback).')
         print(f'Enable personal-codex-router-model-access.timer (new Codex models, every five minutes); create '
               f'{MODEL_CATALOG} (root:cliproxyapi, 2750); retire hand-made codex-router-model-access units; '
               'add the gateway models: catalog section if missing (CLIProxyAPI 8.0.45+, hot reload, no restart).')
@@ -762,9 +764,14 @@ def main():
     for path in (Path('/var/lib/personal-codex-router'), ROUTING):
         path.mkdir(mode=0o700, exist_ok=True)
         os.chown(path, proxy.pw_uid, proxy.pw_gid)
+    # The weekly release-check timer was replaced by the daily gateway upgrade timer, which starts the check.
+    if LEGACY_RELEASE_TIMER.exists():
+        command('systemctl', 'disable', '--now', LEGACY_RELEASE_TIMER.name)
+        command('rm', '-f', str(LEGACY_RELEASE_TIMER))
+        command('systemctl', 'daemon-reload')
     command('systemctl', 'enable', '--now', 'personal-codex-router-usage.timer',
             'personal-codex-router-request-outcomes.timer',
-            'personal-codex-router-retention.timer', 'personal-codex-router-release-check.timer',
+            'personal-codex-router-retention.timer', 'personal-codex-router-gateway-upgrade.timer',
             'personal-codex-router-provider-status.timer',
             'personal-codex-router-preference.timer', 'personal-codex-router-dashboard.service',
             'personal-codex-router-url.socket', 'personal-codex-router-backup.timer',
