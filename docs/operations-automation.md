@@ -174,16 +174,17 @@ failed user unit/journal in that case.
 
 ## New Codex models
 
-`codex-router-model-access.timer` (root, every five minutes) runs
-`watch-model-access.py`, which the full installer ships to
-`/opt/personal-codex-router`. Its unit, timer and catalog drop-in are host
-setup, not part of the manifest. It reads each Codex account's
-`/backend-api/codex/models` list, checking as the newer of the installed
-standalone Codex and the latest stable `@openai/codex` on npm. It then writes
-overlay catalogs to `/var/lib/codex-router-model-catalog/` (2750
-root:cliproxyapi; drop-in
-`codex-router-model-access.service.d/catalog-overlay.conf` adds it to
-`ReadWritePaths`). They hold the upstream `models.json` and
+`personal-codex-router-model-access.timer` (root, every five minutes) runs
+`watch-model-access.py`. The full installer ships both, creates the catalog
+directory below, and retires hand-made `codex-router-model-access.*` units once
+the new timer is active. It reads each Codex account's
+`/backend-api/codex/models` list through the management API, checking as the
+newest of the installed standalone Codex (if any), the latest stable
+`@openai/codex` on npm and the last version seen. It then writes overlay
+catalogs to `/var/lib/codex-router-model-catalog/` (2750 root:cliproxyapi).
+The desktop-only steps (router `/models` check through the shared client,
+user catalog sync, Codex daemon reload) run only when that client selects the
+gateway and their files exist; a plain install runs the overlay alone. They hold the upstream `models.json` and
 `codex_client_models.json` from router-for-me/models (ETag-cached, fallback URL,
 last good copy kept on failure), plus every account-visible slug upstream lacks.
 In `models.json` such a slug is a copy of its newest same-family sibling (else
@@ -194,7 +195,11 @@ Upstream entries always win. `status.json`'s `catalog_overlay` lists the slugs
 added.
 
 The gateway reads the files through `models.catalog` and `models.codex-catalog`
-in `/etc/cliproxyapi/config.yaml`. When either file changes, the watcher calls
+in `/etc/cliproxyapi/config.yaml`; the installer adds that section (same inode,
+hot reload) when it is missing and the catalogs are valid, on CLIProxyAPI
+8.0.45 or newer (the first release with both the keys and the per-catalog
+refresh report; 8.0.43 returns 404, 8.0.47, 8.0.79 and 8.1.12 accept the
+overlay). When either file changes, the watcher calls
 `POST /v8/management/routing/model-definitions/refresh` and fails unless both
 sources report the overlay path, refreshed, with no error. The gateway keeps its
 last valid catalog on a rejection; no restart is involved. A model the router

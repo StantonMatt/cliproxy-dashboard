@@ -1,8 +1,13 @@
 """Overlay of account-visible Codex models on the upstream gateway catalogs."""
+from contextlib import redirect_stdout
 import importlib.util
+import io
+import json
 from pathlib import Path
+import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('watch_model_access', ROOT / 'scripts/watch-model-access.py')
@@ -104,6 +109,75 @@ class OverlayTests(unittest.TestCase):
                     kept, _ = watch.access_client_version(
                         installed, {'version': '0.178.0', 'checked_at': 0})
                 self.assertEqual(kept, '0.178.0')
+
+
+class PortableUpdateTests(unittest.TestCase):
+    def test_desktop_user_comes_from_site_config(self):
+        user = SimpleNamespace(pw_name='friend', pw_uid=1001, pw_gid=1002, pw_dir='/home/friend')
+        with tempfile.TemporaryDirectory() as state, \
+                patch.object(watch.site_config, 'desktop', return_value=user), \
+                patch.object(watch, 'STATE', Path(state)), \
+                patch.object(watch, 'update') as update:
+            watch.main()
+        update.assert_called_once_with()
+        self.assertEqual((watch.USER, watch.USER_UID, watch.USER_GID), ('friend', 1001, 1002))
+        for path in (watch.CONFIG, watch.SOCKET, watch.CODEX_PACKAGE, watch.USER_CATALOG,
+                     watch.USER_CATALOG_UNIT, watch.GATEWAY_ENV_FILE):
+            self.assertTrue(path.is_relative_to('/home/friend'), path)
+        self.assertEqual(watch.GATEWAY_ENV_OWNER, 1001)
+
+    def test_desktop_only_steps_run_only_when_their_files_exist(self):
+        # name, client provider (None: no file), standalone package, user catalog unit
+        cases = [('plain install', None, False, False),
+                 ('client on another provider', 'openai', True, True),
+                 ('gateway client without user catalog', 'personal_codex_gateway', True, False),
+                 ('desktop with everything', 'personal_codex_gateway', True, True)]
+        for name, provider, package, unit in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                home, state = Path(directory) / 'home', Path(directory) / 'state'
+                state.mkdir()
+                watch.configure(SimpleNamespace(pw_name='friend', pw_uid=1001, pw_gid=1001, pw_dir=str(home)))
+                if provider:
+                    watch.CONFIG.parent.mkdir(parents=True)
+                    watch.CONFIG.write_text(f'model_provider = "{provider}"\n')
+                if package:
+                    watch.CODEX_PACKAGE.parent.mkdir(parents=True)
+                    watch.CODEX_PACKAGE.write_text('{"version": "0.170.0"}')
+                if unit:
+                    watch.USER_CATALOG_UNIT.parent.mkdir(parents=True)
+                    watch.USER_CATALOG_UNIT.write_text('[Service]\n')
+                    watch.USER_CATALOG.parent.mkdir(parents=True)
+                    watch.USER_CATALOG.write_text(json.dumps({'models': [account_entry('gpt-6.3-astra')]}))
+                account = {'key': 'a', 'label': 'A', 'models': [account_entry('gpt-6.3-astra')]}
+                as_user = Mock(return_value=SimpleNamespace(returncode=0))
+                router = Mock(return_value=[{'slug': 'gpt-6.3-astra'}])
+
+                async def snapshot():
+                    return {'running': False, 'idle': False, 'models': set()}
+                daemon = Mock(side_effect=snapshot)
+                with patch.object(watch, 'STATE', state), \
+                        patch.object(watch, 'request_json', return_value={'version': '0.178.0'}), \
+                        patch.object(watch, 'fetch_accounts', return_value=[account]) as fetch, \
+                        patch.object(watch, 'refresh_overlay', return_value=(
+                            {'catalog_overlay': ['gpt-6.3-astra']}, True)), \
+                        patch.object(watch, 'router_models', router), \
+                        patch.object(watch, 'as_user', as_user), \
+                        patch.object(watch, 'daemon_snapshot', daemon), \
+                        patch.object(watch.time, 'sleep'), redirect_stdout(io.StringIO()):
+                    watch.update()
+                client = provider == 'personal_codex_gateway'
+                self.assertEqual(fetch.call_args.args[1], '0.178.0')
+                self.assertEqual(router.called, client)
+                started = [call for call in as_user.call_args_list if 'start' in call.args[0]]
+                self.assertEqual(bool(started), client and unit)
+                self.assertEqual(daemon.called, client and unit)
+                status = json.loads((state / 'status.json').read_text())
+                self.assertEqual((status['router_pending'], status['catalog_overlay'], status['reload_pending']),
+                                 ([], ['gpt-6.3-astra'], client and unit))
+
+    def test_no_known_client_version_is_a_failure(self):
+        with patch.object(watch, 'request_json', side_effect=OSError()), self.assertRaises(ValueError):
+            watch.access_client_version(None, {})
 
 
 if __name__ == '__main__':

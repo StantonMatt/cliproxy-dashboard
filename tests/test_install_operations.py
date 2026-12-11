@@ -13,6 +13,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('installer', ROOT / 'scripts/install-operations.py')
 installer = importlib.util.module_from_spec(spec)
@@ -453,7 +455,12 @@ class InstallOperationsTests(unittest.TestCase):
                        patch.object(installer, 'install_file', install_file), redirect_stdout(io.StringIO())]
             for context in patches:
                 stack.enter_context(context)
+            model_watcher = stack.enter_context(patch.object(installer, 'install_model_watcher'))
+            calls.attach_mock(model_watcher, 'model_watcher')
             self.assertEqual(installer.main(), 0)
+            watcher_index = next(i for i, call in enumerate(calls.mock_calls) if call[0] == 'model_watcher')
+            self.assertGreater(watcher_index, max(i for i, call in enumerate(calls.mock_calls)
+                                                  if call[0] == 'install_file'))
             self.plugin_step.assert_called_once_with(apply=True, skip=False, gateway_pid='123')
             self.assertEqual(install_file.call_count, len(files))
             self.mock_provider_user.assert_called_once_with()
@@ -495,6 +502,81 @@ class InstallOperationsTests(unittest.TestCase):
             self.plugin_step.side_effect = plugin_changed_pid
             with self.assertRaisesRegex(RuntimeError, 'protected process changed'):
                 installer.main()
+
+    def test_model_watcher_units_and_legacy_retirement(self):
+        dests = {dest for _, dest, _ in installer.install_files()}
+        for suffix in ('service', 'timer'):
+            self.assertIn(Path('/etc/systemd/system/personal-codex-router-model-access.' + suffix), dests)
+        unit = installer.render_unit((ROOT / 'scripts/personal-codex-router-model-access.service').read_text())
+        self.assertIn('Group=operator', unit.splitlines())
+        self.assertIn('-' + str(installer.MODEL_CATALOG), unit)
+        # name, legacy units present, new timer state, expected commands, error
+        enable = ('systemctl', 'enable', '--now', 'personal-codex-router-model-access.timer')
+        state = ('systemctl', 'show', '-p', 'ActiveState', '--value', 'personal-codex-router-model-access.timer')
+        disable = ('systemctl', 'disable', '--now', 'codex-router-model-access.timer',
+                   'codex-router-model-access.service')
+        cases = [('plain install', False, 'active', [enable], None),
+                 ('hand-made units retired', True, 'active', [enable, state, disable, ('systemctl', 'daemon-reload')], None),
+                 ('inactive new timer keeps legacy', True, 'inactive', [enable, state], RuntimeError)]
+        for name, legacy, active, expected, error in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                units = [root / 'codex-router-model-access.timer', root / 'codex-router-model-access.service',
+                         root / 'codex-router-model-access.service.d']
+                if legacy:
+                    units[0].write_text('timer')
+                    units[1].write_text('service')
+                    units[2].mkdir()
+                    (units[2] / 'catalog-overlay.conf').write_text('drop-in')
+                command = Mock(side_effect=lambda *args, **kwargs: active)
+                with patch.object(installer, 'LEGACY_MODEL_UNITS', units), \
+                        patch.object(installer, 'MODEL_CATALOG', root / 'catalog'), \
+                        patch.object(installer.os, 'chown'), \
+                        patch.object(installer.grp, 'getgrnam', return_value=SimpleNamespace(gr_gid=2345)), \
+                        patch.object(installer, 'command', command), \
+                        patch.object(installer, 'ensure_model_catalog_config', return_value='ok'), \
+                        redirect_stdout(io.StringIO()):
+                    if error:
+                        with self.assertRaises(error):
+                            installer.install_model_watcher()
+                    else:
+                        installer.install_model_watcher()
+                self.assertEqual([call.args for call in command.call_args_list], expected)
+                self.assertEqual((root / 'catalog').stat().st_mode & 0o7777, 0o2750)
+                self.assertEqual([path.exists() for path in units], [legacy and bool(error)] * 3)
+
+    def test_model_catalog_config_added_only_when_gateway_and_catalogs_are_ready(self):
+        plain = b'config-version: 8\nserver:\n  port: 8317\n'
+        ready = plain + b'models:\n  catalog: "%s"\n  codex-catalog: "%s"\n' % tuple(
+            value.encode() for value in installer.MODEL_SOURCES.values())
+        custom = plain + b'models:\n  catalog: https://example.com/models.json\n'
+        # name, config, gateway version, catalog validity before/after a watcher run, message, edited
+        cases = [
+            ('old gateway', plain, ('8.0.44', (8, 0, 44)), [True], 'upgrade CLIProxyAPI to 8.0.45', False),
+            ('unknown gateway', plain, (None, None), [True], 'version unknown', False),
+            ('already set', ready, ('8.1.12', (8, 1, 12)), [True], 'already reads', False),
+            ('custom catalogs kept', custom, ('8.1.12', (8, 1, 12)), [True], 'other catalogs', False),
+            ('catalogs missing', plain, ('8.0.79', (8, 0, 79)), [False, False], 'not built yet', False),
+            ('built by a watcher run', plain, ('8.0.79', (8, 0, 79)), [False, True], 'added', True),
+            ('valid catalogs', plain, ('8.1.12', (8, 1, 12)), [True], 'added', True),
+        ]
+        for name, raw, version, validity, message, edited in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'config.yaml'
+                path.write_bytes(raw)
+                inode = path.stat().st_ino
+                run = Mock()
+                with patch.object(installer, 'GATEWAY_CONFIG', path), \
+                        patch.object(installer, 'gateway_version', return_value=version), \
+                        patch.object(installer, 'model_catalogs_valid', side_effect=validity), \
+                        patch.object(installer.subprocess, 'run', run):
+                    result = installer.ensure_model_catalog_config()
+                self.assertIn(message, result)
+                self.assertEqual(path.stat().st_ino, inode)
+                self.assertEqual(path.read_bytes() == raw, not edited)
+                if edited:
+                    self.assertEqual(yaml.safe_load(path.read_bytes())['models'], installer.MODEL_SOURCES)
+                self.assertEqual(run.called, validity[0] is False)
 
     def test_move_readiness_requires_active_path_unit_and_request_directory(self):
         with tempfile.TemporaryDirectory() as directory:

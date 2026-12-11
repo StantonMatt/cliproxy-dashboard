@@ -10,22 +10,21 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from websockets.asyncio.client import unix_connect
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import site_config
 
 STATE = Path('/var/lib/codex-router-model-access')
-USER = 'user'
-USER_UID = 1000
-USER_BASE = Path('/home/user')
-USER_CATALOG = USER_BASE / '.local/share/codex-router-models/models.json'
-CONFIG = USER_BASE / '.local/share/codex-shared-client/codex-home/config.toml'
-SOCKET = USER_BASE / '.codex/app-server-control/app-server-control.sock'
-CODEX_PACKAGE = USER_BASE / '.codex/packages/standalone/current/codex-package.json'
+# Desktop user paths; configure() derives them from site.json. Steps whose
+# files or units are absent (shared client, daemon, user catalog) are skipped.
+USER = USER_UID = USER_GID = USER_BASE = USER_CATALOG = USER_CATALOG_UNIT = None
+CONFIG = SOCKET = CODEX_PACKAGE = GATEWAY_ENV_FILE = GATEWAY_ENV_OWNER = None
 MANAGEMENT_KEY = Path('/etc/cliproxyapi/dashboard-management-key')
 AUTH_DIR = Path('/var/lib/cliproxyapi/auth')
 MAX_BYTES = 16 * 1024 * 1024
@@ -45,8 +44,19 @@ PLAN_CHANNELS = {'free': 'codex-free', 'team': 'codex-team', 'business': 'codex-
 
 
 GATEWAY_ENV_NAME = 'PERSONAL_CODEX_GATEWAY_API_KEY'
-GATEWAY_ENV_FILE = USER_BASE / '.config/personal-codex-router/codex-client.env'
-GATEWAY_ENV_OWNER = USER_UID
+
+
+def configure(user):
+    global USER, USER_UID, USER_GID, USER_BASE, USER_CATALOG, USER_CATALOG_UNIT
+    global CONFIG, SOCKET, CODEX_PACKAGE, GATEWAY_ENV_FILE, GATEWAY_ENV_OWNER
+    USER, USER_UID, USER_GID, USER_BASE = user.pw_name, user.pw_uid, user.pw_gid, Path(user.pw_dir)
+    USER_CATALOG = USER_BASE / '.local/share/codex-router-models/models.json'
+    USER_CATALOG_UNIT = USER_BASE / '.config/systemd/user/codex-router-model-catalog.service'
+    CONFIG = USER_BASE / '.local/share/codex-shared-client/codex-home/config.toml'
+    SOCKET = USER_BASE / '.codex/app-server-control/app-server-control.sock'
+    CODEX_PACKAGE = USER_BASE / '.codex/packages/standalone/current/codex-package.json'
+    GATEWAY_ENV_FILE = USER_BASE / '.config/personal-codex-router/codex-client.env'
+    GATEWAY_ENV_OWNER = USER_UID
 
 
 def gateway_file_value():
@@ -167,8 +177,8 @@ def as_user(command, timeout=60):
                XDG_RUNTIME_DIR=f'/run/user/{USER_UID}',
                DBUS_SESSION_BUS_ADDRESS=f'unix:path=/run/user/{USER_UID}/bus')
     result = subprocess.run(
-        command, env=env, user=USER_UID, group=USER_UID,
-        extra_groups=os.getgrouplist(USER, USER_UID),
+        command, env=env, user=USER_UID, group=USER_GID,
+        extra_groups=os.getgrouplist(USER, USER_GID),
         capture_output=True, text=True, timeout=timeout, check=False)
     if result.returncode and command[:3] == ['/usr/bin/systemctl', '--user', 'start']:
         print('User catalog service could not start: ' + result.stderr.strip()[:1500])
@@ -277,6 +287,8 @@ def router_models(version):
 async def daemon_snapshot():
     if not SOCKET.exists():
         return {'running': False, 'idle': False, 'models': set()}
+    # Only the desktop daemon needs websockets; plain installs never import it.
+    from websockets.asyncio.client import unix_connect
     async with unix_connect(str(SOCKET), uri='ws://localhost/', open_timeout=5,
                             max_size=MAX_BYTES) as connection:
         request_id = 0
@@ -367,7 +379,10 @@ def access_client_version(installed, cache):
         stable = isinstance(latest, str) and re.fullmatch(r'\d+\.\d+\.\d+', latest)
         # Keep the last good version through registry outages or odd tags.
         cache = {'version': latest if stable else cache.get('version'), 'checked_at': time.time()}
-    return max(installed, cache.get('version') or installed, key=version_key), cache
+    known = [version for version in (installed, cache.get('version')) if version]
+    if not known:
+        raise ValueError('No Codex client version known yet')
+    return max(known, key=version_key), cache
 
 
 def split_slug(slug):
@@ -495,14 +510,17 @@ def refresh_overlay(available, previous):
             'catalog_overlay': added}, refreshed
 
 
+def gateway_client():
+    """The desktop's shared Codex client, when it exists and routes through this gateway."""
+    if not CONFIG.exists():
+        return False
+    return tomllib.loads(CONFIG.read_text()).get('model_provider') == 'personal_codex_gateway'
+
+
 def update():
-    config = tomllib.loads(CONFIG.read_text())
-    if config.get('model_provider') != 'personal_codex_gateway':
-        atomic_json(STATE / 'status.json', {'checked_at': time.time(), 'enabled': False,
-                                          'reason': 'Another model provider is selected'})
-        return
+    client = gateway_client()
     # Read the standalone Codex version as data; root never runs the user's binary.
-    installed = json.loads(CODEX_PACKAGE.read_text())['version']
+    installed = json.loads(CODEX_PACKAGE.read_text())['version'] if CODEX_PACKAGE.exists() else None
     previous = read_json(STATE / 'state.json', {})
     version, latest_codex = access_client_version(installed, previous.get('latest_codex') or {})
     accounts = fetch_accounts(previous.get('accounts', {}), version)
@@ -524,25 +542,30 @@ def update():
         overlay, refreshed = {key: previous.get(key) for key in
                               ['upstream_etags', 'overlay_hash', 'catalog_overlay']}, False
         overlay_error = error
+    # Without the desktop's gateway client (a plain install), the overlay is the whole job.
+    missing = set()
     # A refresh re-registers account models in the background; allow it a few seconds.
-    for attempt in range(10 if refreshed else 1):
+    for attempt in range(10 if refreshed else 1) if client else ():
         if attempt:
             time.sleep(1)
-        registered = {model['slug'] for model in router_models(installed) if '/' not in model.get('slug', '')}
+        registered = {model['slug'] for model in router_models(installed or version)
+                      if '/' not in model.get('slug', '')}
         missing = set(available) - registered
         if not missing:
             break
-    result = as_user(['/usr/bin/systemctl', '--user', 'start',
-                      'codex-router-model-catalog.service'], timeout=70)
-    if result.returncode:
-        raise ValueError('User catalog validation or synchronization failed')
-    content = USER_CATALOG.read_bytes()
-    catalog_hash = hashlib.sha256(content).hexdigest()
-    desired = {model['slug'] for model in json.loads(content)['models']
-               if model.get('visibility') == 'list'}
-    snapshot = asyncio.run(daemon_snapshot())
     loaded_hash = previous.get('loaded_catalog_hash')
-    if snapshot['running'] and (loaded_hash != catalog_hash or snapshot['models'] != desired):
+    catalog_hash = snapshot = None
+    if client and USER_CATALOG_UNIT.exists():
+        result = as_user(['/usr/bin/systemctl', '--user', 'start',
+                          'codex-router-model-catalog.service'], timeout=70)
+        if result.returncode:
+            raise ValueError('User catalog validation or synchronization failed')
+        content = USER_CATALOG.read_bytes()
+        catalog_hash = hashlib.sha256(content).hexdigest()
+        desired = {model['slug'] for model in json.loads(content)['models']
+                   if model.get('visibility') == 'list'}
+        snapshot = asyncio.run(daemon_snapshot())
+    if snapshot and snapshot['running'] and (loaded_hash != catalog_hash or snapshot['models'] != desired):
         # Restarting this daemon cannot affect another client's router request.
         # Its own idle WebSocket sessions must not block a model-list refresh.
         if safely_idle(require_router_idle=False):
@@ -565,8 +588,8 @@ def update():
                           event['name'] + ' is available to your account. '
                           'Router support is still pending; the watcher will keep checking.'):
                     event['phase'] = 'waiting_for_router'
-        elif loaded_hash == catalog_hash and any(
-                model == slug or model.endswith('/' + slug) for model in snapshot['models']):
+        elif (not snapshot and not overlay_error) or (snapshot and loaded_hash == catalog_hash and any(
+                model == slug or model.endswith('/' + slug) for model in snapshot['models'])):
             if event.get('phase') != 'ready':
                 ready_names.append(event['name'])
                 ready_slugs.append(slug)
@@ -581,7 +604,7 @@ def update():
              'latest_codex': latest_codex, 'known_models': sorted(known), 'new_models': events,
              'accounts': {account['key']: account for account in accounts},
              'loaded_catalog_hash': loaded_hash, 'router_pending': sorted(missing),
-             'reload_pending': loaded_hash != catalog_hash, **overlay}
+             'reload_pending': bool(snapshot) and loaded_hash != catalog_hash, **overlay}
     atomic_json(STATE / 'state.json', state, mode=0o600)
     atomic_json(STATE / 'status.json', {
         key: state[key] for key in ['checked_at', 'client_version', 'access_client_version', 'known_models',
@@ -593,6 +616,7 @@ def update():
 
 
 def main():
+    configure(site_config.desktop())
     os.umask(0o027)
     STATE.mkdir(mode=0o750, parents=True, exist_ok=True)
     with (STATE / 'watch.lock').open('a') as lock:
