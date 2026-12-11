@@ -43,6 +43,9 @@
 .rc-plot>svg:focus-visible{outline:2px solid var(--blue);outline-offset:4px;border-radius:4px}
 .rc-plot text{font-family:var(--mono);font-size:9px;fill:var(--faint)}
 .rc-plot .tk-y{text-anchor:end}
+/* bars stay unblended so every stacked segment lands on the same device pixels */
+.rc-plot rect[data-k]{shape-rendering:crispEdges}
+.rc-plot .bar-edge{fill:none;stroke:var(--bar-edge);stroke-width:1;shape-rendering:crispEdges}
 .rc-plot .grid{stroke:var(--line-soft);stroke-width:1;shape-rendering:crispEdges}
 .rc-plot .base{stroke:var(--line);stroke-width:1;shape-rendering:crispEdges}
 .rc-plot .xhair{stroke:var(--muted);stroke-width:1;shape-rendering:crispEdges}

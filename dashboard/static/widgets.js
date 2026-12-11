@@ -173,8 +173,11 @@ function seriesKeys(ctx, resp, o) {
     .filter(([k]) => list.some(s => s.key === k)).map(([key, name, color]) => ({key, name, color, series: list.find(s => s.key === key), failed: key === 'outcome:failed'}));
   const order = providers(ctx).map(p => p.id);
   const pRank = id => { const i = order.indexOf(id); return i < 0 ? 1e3 : i; };
-  if (group === 'provider') return list.map(s => ({key: s.key, name: providerName(ctx, s.provider), color: familyColor(accentOf(ctx, s.provider)), series: s, provider: s.provider}))
-    .sort((a, b) => pRank(a.provider) - pRank(b.provider));
+  // Provider stacks start with Claude, then Codex, from the bottom (User, 2026-12-10); others follow in provider order.
+  const stackRank = id => { const i = ['claude', 'codex'].indexOf(id); return i < 0 ? 2 + pRank(id) : i; };
+  // Codex's black bars get the neutral frame so they stand out from the dark background (User, 2026-12-10).
+  if (group === 'provider') return list.map(s => ({key: s.key, name: providerName(ctx, s.provider), color: familyColor(accentOf(ctx, s.provider)), series: s, provider: s.provider, edge: s.provider === 'codex'}))
+    .sort((a, b) => stackRank(a.provider) - stackRank(b.provider));
   if (group === 'account') {
     const rank = accountRank(ctx);
     // Like today's legend, every connected account is listed, including ones with nothing in this range.

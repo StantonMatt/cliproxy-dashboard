@@ -45,7 +45,7 @@ UNITS = ('backup.service', 'backup.timer', 'dashboard.service', 'move.path', 'mo
          'retention.service', 'retention.timer', 'release-check.service', 'release-check.timer')
 SCRIPTS = ('site_config.py', 'collect-usage.py', 'collect-request-outcomes.py', 'collect-claude-usage.py', 'collect-antigravity-usage.py', 'collect-provider-status.py', 'claude-redeemer.py', 'claude-token-keepalive.py', 'gateway_config.py', 'move-conversations.py', 'prefer-earliest-reset.py', 'router-backup.py',
            'router-ops.py', 'router-preview.py', 'router-preview.mjs', 'renew-preview-cert.py', 'retain-usage.py',
-           'check-gateway-release.py', 'run-tests.py', 'nightly-tests.py')
+           'check-gateway-release.py', 'run-tests.py', 'nightly-tests.py', 'watch-model-access.py')
 CACHES = {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'}
 PREVIEW_BIND = None
 PREVIEW_TLS_HOSTNAME = None
