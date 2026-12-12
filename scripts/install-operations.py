@@ -30,6 +30,7 @@ WATCH_USER = SITE_SETTINGS['desktop_user']
 USER_UNIT_DIR = Path(site_config.desktop(SITE_SETTINGS).pw_dir) / '.config/systemd/user'
 USER_UNITS = ('claude-usage.service', 'claude-usage.timer', 'claude-redeemer.service',
               'claude-keepalive.service', 'claude-keepalive.timer',
+              'orchestration@.service', 'orchestration@.timer',
               'claude-b-usage.service', 'claude-b-usage.timer', 'antigravity-usage.service', 'antigravity-usage.timer',
               'nightly-tests.service', 'nightly-tests.timer', 'publish-copy.service', 'publish-copy.timer')
 CLAUDE_STATE = Path(site_config.desktop(SITE_SETTINGS).pw_dir) / '.local/state/personal-codex-router'
@@ -48,7 +49,7 @@ UNITS = ('backup.service', 'backup.timer', 'dashboard.service', 'move.path', 'mo
 SCRIPTS = ('site_config.py', 'collect-usage.py', 'collect-request-outcomes.py', 'collect-claude-usage.py', 'collect-antigravity-usage.py', 'collect-provider-status.py', 'claude-redeemer.py', 'claude-token-keepalive.py', 'gateway_config.py', 'move-conversations.py', 'prefer-earliest-reset.py', 'router-backup.py',
            'router-ops.py', 'router-preview.py', 'router-preview.mjs', 'renew-preview-cert.py', 'retain-usage.py',
            'check-gateway-release.py', 'upgrade-gateway.py', 'run-tests.py', 'nightly-tests.py', 'publish-public-copy.py',
-           'watch-model-access.py')
+           'watch-model-access.py', 'push-orchestration-mode.py')
 CACHES = {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'}
 PREVIEW_BIND = None
 PREVIEW_TLS_HOSTNAME = None

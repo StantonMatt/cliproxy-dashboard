@@ -1,0 +1,9 @@
+[Unit]
+Description=Send the current orchestration mode to %i over SSH
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /opt/personal-codex-router/push-orchestration-mode.py %i
+Environment=NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+NoNewPrivileges=true
+TimeoutStartSec=20

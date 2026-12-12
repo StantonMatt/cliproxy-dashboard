@@ -8,6 +8,24 @@ Only Linux itself, the personal Mac (`100.64.0.11`), and User's S25+ (`100.64.0.
 
 The certificate covers `router.tailnet-example.ts.net`. Generated links always use this full name over HTTPS. Old HTTP bookmarks using `router`, the full name, the IP, or another explicitly configured alias redirect on the same port to HTTPS with their path and query preserved. Source, Host and Origin checks apply before the redirect. HTTPS URLs using the short name or IP have a certificate-name mismatch; use the full name. The old IP HTTP bookmark redirects and therefore still requires Tailscale DNS at its destination. On the Mac, enable Tailscale DNS if needed with `tailscale set --accept-dns=true`.
 
+## Orchestration mode without dashboard access
+
+For a Linux worker outside the dashboard allowlist, the desktop can send just the mode and gateway observation time over an existing outbound SSH connection. Both machines need the skills hook at `~/.claude/hooks/orchestration_mode.py` with `routing_mode` or the older `classify_mode`, and local snapshot support. The desktop reads the loopback overview every 30 seconds. A failed reading clears the mode. Keep both clocks synchronized. The worker reports an inconclusive check for observations in the future or more than 180 seconds old.
+
+The full installer ships the user units disabled. To install only this feature, run the following from the router checkout on the desktop. Replace `worker` with the trusted SSH alias. It needs a verified host key and a noninteractive identity that works without an agent.
+
+```sh
+sudo -n install -m 755 scripts/push-orchestration-mode.py /opt/personal-codex-router/
+install -m 644 scripts/personal-codex-router-orchestration@.service scripts/personal-codex-router-orchestration@.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+ssh worker 'install -d -m 700 ~/.local/state/router-orchestration'
+systemctl --user start personal-codex-router-orchestration@worker.service
+systemctl --user enable --now personal-codex-router-orchestration@worker.timer
+ssh worker 'python3 ~/.claude/hooks/orchestration_mode.py --status'
+```
+
+The directory opts the worker into file-only checks. To roll back, run `systemctl --user disable --now personal-codex-router-orchestration@worker.timer`, stop the matching service, then remove just `mode.json` and the empty directory on the worker. Without that directory the hook uses its usual dashboard URLs.
+
 ## Use a project preview
 
 Ask Codex in the project's task to start or reuse its development server on Linux loopback and register its **HTTP port**. It must manage only its own processes. No other project's source needs to change just to forward its website.
