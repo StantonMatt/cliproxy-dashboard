@@ -356,7 +356,7 @@ layout no longer shifts. It offers the same choices and sends the same requests.
 ## Gateway upgrades
 
 Moves are disabled on any gateway version not in `MOVE_TESTED_GATEWAYS`
-(`dashboard/server.py`), 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12 and 8.1.21 in this checkout, because on another build the
+(`dashboard/server.py`), 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23 in this checkout, because on another build the
 TTL readback could report `moved` even if the gateway didn’t release its pins.
 Legacy 8.0.7 is unverified for moves and would disable them. 8.1.21 has been live since
 the [automatic upgrade](gateway-auto-upgrade.md) on 2026-12-11, with 8.1.12 as its rollback target. The
