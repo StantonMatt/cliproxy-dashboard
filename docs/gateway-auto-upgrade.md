@@ -146,5 +146,5 @@ rejects the `server.server-id` key; for that, follow the 8.1.12 runbook's rollba
   - 8.1.21 is therefore added to `TESTED_GATEWAYS` and `MOVE_TESTED_GATEWAYS`.
   - The fast-mode and Codex WebSocket isolated harnesses were not rerun. Their version
     assertions still name 8.1.12. The live smoke test covers plugin loading.
-- 8.1.12 remains live; 8.1.21 is staged. The daily upgrade units and the one-off
-  `personal-codex-router-gateway-upgrade-8.1.21` unit are paused pending review.
+- The automatic upgrader switched to 8.1.21 on 2026-12-11 at 20:37 -03. The smoke test
+  passed. The daily timer is enabled and confirmed 8.1.21 was current on 2026-12-12.
