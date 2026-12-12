@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -22,6 +23,64 @@ def setUpModule():
 spec = importlib.util.spec_from_file_location('router_ops', Path(__file__).resolve().parents[1] / 'scripts/router-ops.py')
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
+
+spec = importlib.util.spec_from_file_location('push_mode', Path(__file__).resolve().parents[1] / 'scripts/push-orchestration-mode.py')
+push_mode = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(push_mode)
+
+
+class OrchestrationTests(unittest.TestCase):
+    def setUp(self):
+        self.now = dt.datetime.now(dt.timezone.utc)
+        self.checked = (self.now - dt.timedelta(seconds=60)).isoformat()
+        self.gateway = dict(online=True, checked_at=self.checked, accounts=[{'email': 'private@example.test'}],
+                            claude_accounts=[{'key': 'private'}])
+        self.hook = Mock(spec=['fetch_dashboard', 'timestamp', 'classify_mode'])
+        self.hook.timestamp.side_effect = dt.datetime.fromisoformat
+        self.hook.fetch_dashboard.return_value = dict(generated_at=self.now.isoformat(), gateway=self.gateway)
+        self.hook.classify_mode.return_value = 'Codex + Claude'
+
+    def test_only_mode_and_observation_time_cross_ssh_and_replace_private_file(self):
+        with patch.dict(sys.modules, orchestration_mode=self.hook), patch.object(subprocess, 'run') as run:
+            push_mode.main('worker')
+        command, = run.call_args.args
+        payload = run.call_args.kwargs['input']
+        self.assertEqual(json.loads(payload), dict(mode='Codex + Claude', checked_at=self.checked))
+        self.assertNotIn('private', ' '.join(command))
+        with tempfile.TemporaryDirectory() as home:
+            target = Path(home) / '.local/state/router-orchestration/mode.json'
+            target.parent.mkdir(parents=True)
+            target.write_bytes(b'old')
+            with target.open('rb') as previous:
+                subprocess.run(['sh', '-c', command[-1]], input=payload, env={'HOME': home}, check=True)
+                self.assertEqual(previous.read(), b'old')
+            self.assertEqual(target.read_bytes(), payload)
+            self.assertEqual(target.stat().st_mode & 0o777, 0o400)
+
+    def test_bad_source_clears_status_even_with_a_fresh_overview(self):
+        for change in ({'online': False}, {'accounts': None}, {'claude_accounts': None},
+                       {'checked_at': None}, {'checked_at': (self.now - dt.timedelta(seconds=181)).isoformat()},
+                       {'checked_at': (self.now + dt.timedelta(seconds=60)).isoformat()}, {}):
+            with self.subTest(change=change), patch.dict(self.gateway, change), \
+                    patch.dict(sys.modules, orchestration_mode=self.hook), patch.object(subprocess, 'run') as run:
+                if not change:
+                    self.hook.classify_mode.return_value = 'Codex only (private details)'
+                with self.assertRaises(SystemExit):
+                    push_mode.main('worker')
+                self.assertEqual(run.call_args.kwargs['input'], b'{}')
+
+    def test_routing_mode_is_preferred_and_limited_to_known_modes(self):
+        self.hook = Mock(spec=['fetch_dashboard', 'timestamp', 'classify_mode', 'routing_mode'],
+                         fetch_dashboard=self.hook.fetch_dashboard, timestamp=self.hook.timestamp)
+        self.hook.classify_mode.return_value = 'Codex + Claude'
+        for pace in ('Astra-led', 'Conservation', 'Reserve'):
+            mode = 'Codex + Claude · ' + pace
+            self.hook.routing_mode.return_value = mode
+            self.assertEqual(push_mode.snapshot(self.hook), dict(mode=mode, checked_at=self.checked))
+        for mode in ('Codex + Claude · Reserve (private)', 'Codex + Claude · ', None):
+            self.hook.routing_mode.return_value = mode
+            self.assertEqual(push_mode.snapshot(self.hook), {})
+        self.hook.classify_mode.assert_not_called()
 
 
 def legacy_dismiss(store, identity):

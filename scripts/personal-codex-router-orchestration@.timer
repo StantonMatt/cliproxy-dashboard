@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh orchestration mode on %i
+
+[Timer]
+OnStartupSec=10
+OnUnitActiveSec=30
+AccuracySec=2
+
+[Install]
+WantedBy=timers.target
