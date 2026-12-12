@@ -148,3 +148,27 @@ rejects the `server.server-id` key; for that, follow the 8.1.12 runbook's rollba
     assertions still name 8.1.12. The live smoke test covers plugin loading.
 - The automatic upgrader switched to 8.1.21 on 2026-12-11 at 20:37 -03. The smoke test
   passed. The daily timer is enabled and confirmed 8.1.21 was current on 2026-12-12.
+
+## Astra 6.3 Persistent on 8.1.23 (2026-12-12)
+
+[Codex 0.177.3](https://github.com/openai/codex/blob/rust-v0.177.3/codex-rs/protocol/src/openai_models/reasoning_effort.rs#L36-L37)
+encodes Persistent as `reasoning.effort = "disabled"` on the Responses API.
+[CLIProxyAPI 8.1.23](https://github.com/router-for-me/CLIProxyAPI/blob/v8.1.23/internal/thinking/validate.go#L89-L93)
+accepts that value for a Codex model advertising the Persistent mode. Leave the model catalog
+and default effort unchanged. The client selects Persistent explicitly.
+
+The SHA-256 of the official Linux amd64 archive,
+`29bf9f8e78220c627e3bb04e7a9cded00daa0286e7cbdd6fb590abbd1d01ebb2`,
+matches `checksums.txt` and GitHub’s asset digest. The extracted `cli-proxy-api` binary has SHA-256
+`72e45fbe237c37727c0e73936dd9610957b756c7ef34339016f6f4afd61f031f`.
+
+With synthetic accounts, `gateway_replace_integration.py --assume-tested` passed all 50
+randomized replacements and 12 refresh races. `gateway_upgrade_isolated.py` passed 80 checks,
+including TTL pin release for both providers and a mock upstream receiving the original
+`disabled` and `high` values. These checks qualify 8.1.23 for sign-in and moves only.
+
+On the contributor's test host, the upgrader pre-check passed, including the plugin ABI check,
+and the live smoke test confirmed that the fast-mode plugin loaded. Both gates and the archive
+and binary hashes were rerun here on 2026-12-12 with the same results; this deployment's smoke
+test runs when the upgrader installs 8.1.23. The separate
+fast-mode and Codex WebSocket harnesses were not rerun for 8.1.23.
