@@ -169,6 +169,7 @@ including TTL pin release for both providers and a mock upstream receiving the o
 
 On the contributor's test host, the upgrader pre-check passed, including the plugin ABI check,
 and the live smoke test confirmed that the fast-mode plugin loaded. Both gates and the archive
-and binary hashes were rerun here on 2026-12-12 with the same results; this deployment's smoke
-test runs when the upgrader installs 8.1.23. The separate
+and binary hashes were rerun here on 2026-12-12 with the same results; the upgrader switched this
+deployment to 8.1.23 on 2026-12-12 at 12:15 -03 through a one-off `--version 8.1.23 --min-age-hours 0` run;
+the smoke test passed and the nightly run confirmed it current on 2026-12-13. The separate
 fast-mode and Codex WebSocket harnesses were not rerun for 8.1.23.

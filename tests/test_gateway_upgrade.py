@@ -106,7 +106,7 @@ class UpgradeDecisionTests(unittest.TestCase):
     def test_base_unit_switch_and_rollback(self):
         with patch.object(upgrade, 'systemctl_show', return_value=str(ROOT / 'config/cliproxyapi.example.service')):
             base = upgrade.base_selector()
-        current, candidate = '8.1.21', '8.1.22'
+        current, candidate = '8.1.23', '8.1.24'
         self.assertEqual(base, (current, ARGS))
         for case, initial in (('no drop-in directory', {}), ('non-selector drop-in', {'zz-config-write.conf': LIVE['zz-config-write.conf']})):
             with self.subTest(case), tempfile.TemporaryDirectory() as directory, \
