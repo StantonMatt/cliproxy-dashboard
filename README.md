@@ -20,20 +20,20 @@ Only the human can:
 
 Prerequisites: Kubuntu on x86_64 (Linux amd64) with systemd, Python 3.11+, and Node.js 22 or a newer supported LTS at `/usr/bin/node` (the optional preview unit uses that path). Kubuntu packages: `git curl ca-certificates tar python3 python3-yaml python3-bcrypt nodejs gcc libc6-dev`; `openssh-client` for SSH access and `libglib2.0-bin` for desktop notices through `gdbus`. Install Codex CLI, Claude Code and T3 Code from their official distributions if those clients are wanted. Clone this repository and run the following commands from its root. Nightly tests also require the desktop user's `~/.local/bin/heavy` scheduler, which this repository does not supply. If it is unavailable, after step 4 run `systemctl --user disable --now personal-codex-router-nightly-tests.timer` until it is provisioned.
 
-1. **Install the gateway.** Download the Linux archive matching `uname -m` from the [official 8.1.21 release](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.1.21). Verify its SHA-256 against the checksum asset on that release page before extracting. The original deployment runs 8.1.21. Dashboard sign-in is validated on 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23. For Astra 6.3 Persistent, use [8.1.23](docs/gateway-auto-upgrade.md#astra-63-persistent-on-8123-2026-12-12) with an account that offers the mode. The [daily upgrader](docs/gateway-auto-upgrade.md) manages later versions through drop-ins, including installs using only this base unit. New Codex models your account can use appear before upstream's catalog lists them: the installed model watcher overlays them on the gateway catalog (`models:` in the config), which needs CLIProxyAPI 8.0.45 or newer ([details](docs/operations-automation.md#new-codex-models)). Keep `server.kv-store.disabled: true` from the example: session/date-pin/replay state stays in memory, avoiding a bbolt backup requirement ([decision](docs/gateway-upgrade-8.0.79-2026-11-19.md#decisions-and-material-risks)).
+1. **Install the gateway.** Download the Linux archive matching `uname -m` from the [official 8.1.23 release](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.1.23). Verify its SHA-256 against the checksum asset on that release page before extracting. The original deployment runs 8.1.23. Dashboard sign-in is validated on 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23. For Astra 6.3 Persistent, use [8.1.23](docs/gateway-auto-upgrade.md#astra-63-persistent-on-8123-2026-12-12) with an account that offers the mode. The [daily upgrader](docs/gateway-auto-upgrade.md) manages later versions through drop-ins, including installs using only this base unit. New Codex models your account can use appear before upstream's catalog lists them: the installed model watcher overlays them on the gateway catalog (`models:` in the config), which needs CLIProxyAPI 8.0.45 or newer ([details](docs/operations-automation.md#new-codex-models)). Keep `server.kv-store.disabled: true` from the example: session/date-pin/replay state stays in memory, avoiding a bbolt backup requirement ([decision](docs/gateway-upgrade-8.0.79-2026-11-19.md#decisions-and-material-risks)).
 
    On a new host, create the system user/group and directories:
 
    ```sh
    sudo useradd --system --user-group --home-dir /var/lib/cliproxyapi --shell /usr/sbin/nologin cliproxyapi
-   sudo install -d -o root -g root -m 755 /opt/cliproxyapi/8.1.21
+   sudo install -d -o root -g root -m 755 /opt/cliproxyapi/8.1.23
    sudo install -d -o root -g cliproxyapi -m 750 /etc/cliproxyapi
    sudo install -d -o cliproxyapi -g cliproxyapi -m 700 /var/lib/cliproxyapi /var/lib/cliproxyapi/auth
    sudo install -o root -g cliproxyapi -m 660 config/gateway.example.yaml /etc/cliproxyapi/config.yaml
    sudo install -o root -g root -m 644 config/cliproxyapi.example.service /etc/systemd/system/cliproxyapi.service
    ```
 
-   Install the extracted `cli-proxy-api` executable at `/opt/cliproxyapi/8.1.21/cli-proxy-api`, owned by root, mode 0755. On first start 8.1 adds a generated `server.server-id` to the config. Read the [example config](config/gateway.example.yaml) and [unit](config/cliproxyapi.example.service); keep the empty management secret for step 3. Config mode 0660 and the unit's `ReadWritePaths` let management save changes. Start this new service with `sudo systemctl daemon-reload` then `sudo systemctl enable --now cliproxyapi.service`. Do not overwrite an existing installation or restart an active gateway blindly.
+   Install the extracted `cli-proxy-api` executable at `/opt/cliproxyapi/8.1.23/cli-proxy-api`, owned by root, mode 0755. On first start 8.1 adds a generated `server.server-id` to the config. Read the [example config](config/gateway.example.yaml) and [unit](config/cliproxyapi.example.service); keep the empty management secret for step 3. Config mode 0660 and the unit's `ReadWritePaths` let management save changes. Start this new service with `sudo systemctl daemon-reload` then `sudo systemctl enable --now cliproxyapi.service`. Do not overwrite an existing installation or restart an active gateway blindly.
 
    Check: `systemctl is-active cliproxyapi.service` says `active`; `ss -ltn` shows only `127.0.0.1:8317` for this port. `/v1/models` refuses an unauthenticated request (401). Management routes are absent while the secret is empty.
 
@@ -176,7 +176,7 @@ The upstream usage queue removes records when read. Records already collected pe
 
 | Component | Location / service |
 | --- | --- |
-| Separate model gateway | `cliproxyapi.service`, example CLIProxyAPI 8.1.21, loopback 8317 |
+| Separate model gateway | `cliproxyapi.service`, example CLIProxyAPI 8.1.23, loopback 8317 |
 | Dashboard backend and static site | `personal-codex-router-dashboard.service`, `/opt/personal-codex-router/dashboard`, loopback 8320 |
 | Usage collector | `personal-codex-router-usage.timer`, every 15 seconds; SQLite at `/var/lib/personal-codex-router/usage.sqlite3` |
 | Codex speed policy | Native `fast-mode-policy` plugin, included in the full install; [policy and deployment](docs/fast-mode-policy.md) |
@@ -286,7 +286,7 @@ Usage history starts with the collector’s first recorded request on September 
 
 | Component | Location / service |
 | --- | --- |
-| Existing model gateway | `cliproxyapi.service`, stock CLIProxyAPI 8.1.21 since the [automatic upgrade on 2026-12-11](docs/gateway-auto-upgrade.md#first-run-8112--8121-2026-12-11), local KV disabled, 8.1.12 available for rollback, `*:8317` behind the host firewall |
+| Existing model gateway | `cliproxyapi.service`, stock CLIProxyAPI 8.1.23 since 2026-12-12 (see [upgrade notes](docs/gateway-auto-upgrade.md#astra-63-persistent-on-8123-2026-12-12)), local KV disabled, 8.1.21 available for rollback, `*:8317` behind the host firewall |
 | Overview backend + static site | `personal-codex-router-dashboard.service`, `/opt/personal-codex-router/dashboard`, Linux loopback 8320 |
 | Linux friendly address | `personal-codex-router-url.socket` and `.service`, loopback port 80 |
 | Claude gateway routing | Active for both subscriptions; T3 `claudeAgent` on Linux and Mac, Linux shell `claude` via `scripts/claude-gateway.py` ([routing](docs/claude-routing.md), [activation and acceptance](docs/claude-gateway-2026-10-15.md)) |
