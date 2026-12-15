@@ -332,6 +332,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         root=Path(self.temp.name)
         self.row=record();self.calls=[]
+        self.rows = [self.row]
         self.guard=access.CreditSpending(root/'credits.json')
         self.state=server.GatewayState(resets=reset_credits.ResetManager(lambda *a: {},lambda _: {},root/'resets.json'),
               notices=server.NoticeStore(root/'notices.json'),
@@ -340,6 +341,10 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.api=patch.object(server,'api',side_effect=self.call);self.api.start();self.addCleanup(self.api.stop)
         self.clock=patch.object(access.time,'time',return_value=NOW);self.clock.start();self.addCleanup(self.clock.stop)
         self.routing=patch.object(policy,'STATE',root/'routing');self.routing.start();self.addCleanup(self.routing.stop)
+        self.catalog = root / 'dashboard-access.json'
+        self.enterContext(patch.object(server.codex_catalog, 'ACCESS', self.catalog))
+        self.catalog.write_text(json.dumps({access.identity(record(k)): self.models('shared', 'sol', 'astra')
+                                            for k in 'abc'}))
         self.state.signin_changed=Mock()
         self.identity=access.identity(self.row)
         class Handler(server.Handler):
@@ -353,8 +358,13 @@ class APIAndLifecycleTests(unittest.TestCase):
 
     def call(self,path,body=None,method=None,**kw):
         self.calls.append((path,body,method))
-        if path=='/auth-files': return {'files':[copy.deepcopy(self.row)]}
-        if path=='/auth-files/status':self.row['disabled']=body['disabled'];return {'status':'ok'}
+        if path == '/auth-files':
+            return {'files': copy.deepcopy(self.rows)}
+        if path == '/auth-files/status':
+            row, = [r for r in self.rows if r['auth_index'] == body['auth_index']]
+            self.assertEqual(row['name'], body['name'])
+            row['disabled'] = body['disabled']
+            return {'status': 'ok'}
         raise AssertionError('No provider requests allowed')
 
     def post(self,data=None,headers=None,raw=None):
@@ -365,6 +375,295 @@ class APIAndLifecycleTests(unittest.TestCase):
         connection.request('POST','/api/accounts/credit-spending',body,h)
         response=connection.getresponse();value=json.loads(response.read());connection.close()
         return response.status,value
+
+    def patches(self):
+        return [(body['auth_index'], body['disabled']) for path, body, _ in self.calls
+                if path == '/auth-files/status']
+
+    @staticmethod
+    def models(*ids, plan='pro'):
+        return dict(current=True, plan_type=plan, checked_at=NOW, items=[dict(id=i) for i in ids])
+
+    def test_credit_route_requires_one_ready_peer_covering_all_models(self):
+        b, c = record('b'), record('c')
+        b['id_token']['plan_type'] = 'free'
+        self.rows.extend([b, c])
+        a_key, b_key, c_key = map(access.identity, self.rows)
+        catalogs = {a_key: self.models('shared', 'sol', 'astra'),
+                    b_key: self.models('shared', plan='free'), c_key: self.models('shared', 'sol')}
+        def poll():
+            self.catalog.write_text(json.dumps(catalogs))
+            self.state.apply_credit_pool(copy.deepcopy(self.rows),
+                [observed(self.row, ('weekly',)), observed(b), observed(c)])
+        poll()  # Free cannot take over Sol or Astra, and the other Pro lacks Astra.
+        self.assertEqual(self.patches(), [])
+        catalogs[c_key] = self.models('shared', 'sol', 'astra', 'extra')
+        poll()
+        self.assertEqual(self.patches(), [('a', True)])
+        catalogs[a_key] = self.models('shared', 'sol', 'astra', 'new')  # A current list beats the saved one.
+        poll()
+        self.assertEqual(self.patches(), [('a', True), ('a', False)])
+        catalogs[a_key] = self.models('shared', 'sol', 'astra')
+        poll()
+        self.assertEqual(self.patches(), [('a', True), ('a', False), ('a', True)])
+        # Without a current list, preserve the saved requirements across restart.
+        del catalogs[a_key]
+        self.state.credit_spending = access.CreditSpending(self.guard.path)
+        catalogs[c_key]['current'] = False
+        poll()
+        self.assertEqual(self.patches(), [('a', True), ('a', False), ('a', True)])
+        catalogs[c_key] = self.models('shared', 'sol')
+        poll()
+        self.assertEqual(self.patches(), [('a', True), ('a', False), ('a', True), ('a', False)])
+
+    def test_missing_partial_stale_or_wrong_plan_catalog_cannot_trigger_standby(self):
+        b = record('b')
+        self.rows.append(b)
+        keys = list(map(access.identity, self.rows))
+        for key in keys:
+            for bad in (None, self.models(), dict(self.models('sol'), current=False),
+                        dict(self.models('sol'), checked_at=NOW-901), self.models('sol', plan='free'),
+                        self.models('sol', None)):
+                catalogs = {k: self.models('sol') for k in keys}
+                catalogs[key] = bad
+                self.catalog.write_text(json.dumps(catalogs))
+                self.state.apply_credit_pool(copy.deepcopy(self.rows),
+                    [observed(self.row, ('weekly',)), observed(b)])
+                self.assertEqual(self.patches(), [])
+        self.catalog.unlink()
+        view = self.state.set_credit_spending('a', self.identity, False)
+        self.assertTrue(view['paused'])  # Explicit spending OFF needs no alternative.
+
+    def test_legacy_pause_learns_its_requirements_without_spending_to_probe(self):
+        b = record('b')
+        self.rows.append(b)
+        self.row['disabled'] = True
+        self.guard.update(self.row['email'], paused=MARKER)
+        def poll(catalogs):
+            self.catalog.write_text(json.dumps(catalogs))
+            self.state.apply_credit_pool(copy.deepcopy(self.rows),
+                [observed(self.row, ('weekly',)), observed(b)])
+        peer = access.identity(b)
+        poll({peer: self.models('shared')})
+        self.assertEqual(self.patches(), [])  # No evidence yet.
+        poll({peer: self.models('shared', 'astra'), self.identity: self.models('shared', 'astra')})
+        self.assertEqual(self.patches(), [])
+        self.assertEqual(self.guard.state['accounts'][self.row['email']]['paused']['models'], ['astra', 'shared'])
+        b['id_token']['plan_type'] = 'free'
+        poll({peer: self.models('shared', plan='free')})
+        self.assertEqual(self.patches(), [('a', False)])
+
+    def test_model_coverage_is_rechecked_under_controller_lock(self):
+        b = record('b')
+        self.rows.append(b)
+        def change_on_read(path, *args, **kw):
+            if path == '/auth-files':
+                changed = json.loads(self.catalog.read_text())
+                changed[access.identity(b)] = self.models('shared')
+                self.catalog.write_text(json.dumps(changed))
+            return self.call(path, *args, **kw)
+        with patch.object(server, 'api', side_effect=change_on_read):
+            self.state.apply_credit_pool(copy.deepcopy(self.rows),
+                [observed(self.row, ('weekly',)), observed(b)])
+        self.assertIn('/auth-files', [path for path, _, _ in self.calls])
+        self.assertEqual(self.patches(), [])
+
+    def test_poll_detects_early_refill_and_moves_off_credits_without_manual_refresh(self):
+        b = record('b')
+        self.rows.extend([b, record('c', disabled=True)])
+        self.guard.update(b['email'], spend_credits=False)
+        self.state.codex_billing = Mock()
+        self.state.resets.fetch = Mock()
+        elapsed = 0
+        self.state.usage_cache = usage.UsageCache(clock=lambda: elapsed, wall_clock=lambda: NOW + elapsed)
+        reads = []
+        def gateway(path, body=None, **kw):
+            if path == '/config':
+                return {}
+            if path != '/api-call':
+                return self.call(path, body, **kw)
+            key = body['auth_index']
+            reads.append((elapsed, key))
+            used = 0 if key == 'b' and elapsed >= 59 else 100
+            window = dict(used_percent=used, limit_window_seconds=604800, reset_at=NOW+500000)
+            return dict(status_code=200, body=dict(plan_type='pro', credits=dict(has_credits=True, balance=10),
+                        rate_limit=dict(allowed=used < 100, primary_window=window)))
+        def poll(at, expected):
+            nonlocal elapsed
+            elapsed = at
+            reads.clear()
+            self.catalog.write_text(json.dumps({
+                access.identity(r): dict(self.models('shared', 'astra'), checked_at=NOW+at)
+                for r in self.rows if not r['disabled']}))
+            self.state._fetch()
+            self.assertTrue(self.state.data['online'])
+            self.assertCountEqual(reads, [(at, key) for key in expected])
+            return [a['availability']['state'] for a in self.state.data['accounts']]
+        with patch.object(server, 'api', side_effect=gateway), patch.object(policy, 'reconcile'), \
+                patch.object(server, 'utcnow', side_effect=lambda: usage.stamp(NOW + elapsed)), \
+                patch.object(server.time, 'time', side_effect=lambda: NOW + elapsed), \
+                patch.object(self.state, 'refresh_catalogs'), patch.object(self.state.models_cache, 'refresh'):
+            self.assertEqual(poll(0, 'abc'), ['on_credits', 'paused', 'disabled'])
+            poll(60, '')
+            poll(899, '')
+            self.assertEqual(self.patches(), [('b', True)])
+            self.assertEqual(poll(900, 'ab'), ['on_credits', 'ready', 'disabled'])
+            self.assertEqual(poll(960, ''), ['paused', 'ready', 'disabled'])
+            self.assertEqual(self.patches(), [('b', True), ('b', False), ('a', True)])
+            self.assertTrue(self.guard.view(self.row)['enabled'])
+            self.assertFalse(self.guard.view(b)['enabled'])
+            poll(1799, '')
+            self.assertEqual(poll(1800, 'a'), ['paused', 'ready', 'disabled'])
+            self.assertEqual(len(self.patches()), 3)
+
+    def test_new_subscription_retires_credit_route_and_restores_fallback(self):
+        b = record('b')
+        self.rows.append(b)
+        self.state.codex_billing = Mock()
+        self.state.usage_cache = usage.UsageCache(wall_clock=lambda: NOW)
+        spent = {'a': ('weekly',), 'b': ('five_hour',)}
+        def fetch(row, *args, **kw):
+            return dict(observed(row, spent[row['auth_index']]), usage_credits={'balance': 15})
+        with patch.object(server, 'fetch_account', side_effect=fetch), patch.object(policy, 'reconcile'), \
+                patch.object(server, 'utcnow', return_value=usage.stamp(NOW)), \
+                patch.object(self.state, 'refresh_catalogs'), patch.object(self.state.models_cache, 'refresh'):
+            self.state._fetch()
+            self.assertTrue(self.state.data['online'])
+            self.assertEqual(self.patches(), [])  # Credits allowed on both exhausted plans.
+            spent['b'] = ()  # Paid upgrade, without changing the existing chat or its priority.
+            self.state.refresh_usage('codex', b['name'])
+            self.assertEqual(self.patches(), [('a', True)])
+            a_view, b_view = self.state.data['accounts']
+            self.assertTrue(a_view['routing_enabled'] and a_view['credit_spending']['enabled'])
+            self.assertEqual(a_view['availability']['state'], 'paused')
+            self.assertEqual(b_view['availability']['state'], 'ready')
+            self.assertEqual(availability.pool_status(self.state.data, NOW)['ready'], 1)
+            with patch.object(policy, 'controller_flock') as lock:
+                self.state._fetch()
+                lock.assert_not_called()
+            self.assertEqual(self.patches(), [('a', True)])
+            self.state.set_credit_spending('a', self.identity, False)
+            view = self.state.set_credit_spending('a', self.identity, True)
+            self.assertTrue(view['enabled'] and view['paused'])
+            self.assertEqual(self.patches(), [('a', True)])
+            spent['b'] = ('five_hour',)
+            self.state._fetch()
+            self.assertEqual(self.patches(), [('a', True), ('a', False)])
+            self.assertEqual(self.state.data['accounts'][0]['availability']['state'], 'on_credits')
+            # A reset or sign-in must retire A in that same cycle too.
+            spent['b'] = ()
+            self.assertEqual(self.state.after_reset('b')['quota_refresh'], 'ok')
+            self.assertTrue(self.row['disabled'])
+            self.assertEqual(len(self.patches()), 3)
+            self.state.set_credit_spending('a', self.identity, False)
+            spent['b'] = ('weekly',)
+            self.state._fetch()
+            self.assertTrue(self.row['disabled'])
+            self.assertFalse(self.guard.view(self.row)['enabled'])
+
+    def test_recovered_account_resumes_before_the_credit_route_pauses(self):
+        b = record('b', disabled=True)
+        self.rows.append(b)
+        self.guard.update(b['email'], spend_credits=False, paused=dict(MARKER, access_identity=access.identity(b)))
+        a = observed(self.row)
+        a['windows'][1]['status'] = 'rejected'
+        self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, observed(b)])
+        self.assertEqual(self.patches(), [('b', False), ('a', True)])
+        self.assertTrue(self.guard.marked(self.row))
+        self.assertFalse(self.guard.view(b)['enabled'])
+        self.state.data['accounts'] = [a, observed(b)]
+        self.state.set_routing_enabled('a', self.identity, False)
+        self.assertFalse(self.guard.marked(self.row))
+        catalogs = json.loads(self.catalog.read_text())
+        self.catalog.write_text(json.dumps({access.identity(b): catalogs[access.identity(b)]}))
+        self.state.set_routing_enabled('a', self.identity, True)
+        self.assertFalse(self.row['disabled'])
+        self.catalog.write_text(json.dumps(catalogs))
+        self.state.apply_credit_pool(copy.deepcopy(self.rows), [observed(self.row, ('weekly',)), observed(b)])
+        self.assertTrue(self.guard.marked(self.row))
+        self.assertEqual(self.patches(), [('b', False), ('a', True), ('a', False), ('a', True)])
+
+    def test_unusable_unverified_or_replaced_peer_cannot_trigger_a_switch(self):
+        b = record('b')
+        self.rows.append(b)
+        a = observed(self.row, ('weekly',))
+        for row, peer in [(dict(b, disabled=True), observed(b)), (dict(b, unavailable=True), observed(b)),
+                          (b, observed(b, stale=True)), (b, dict(observed(b), auth_state='sign_in_required')),
+                          (b, dict(observed(b), windows=[])), (b, observed(b, now=NOW-1300)),
+                          (b, observed(dict(b, id_token={'chatgpt_account_id': 'another'})))]:
+            with self.subTest(disabled=row['disabled'], stale=peer.get('quota_error')):
+                self.rows[1] = row
+                self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, peer])
+                self.assertEqual(self.patches(), [])
+        self.rows[1] = b
+        self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, observed(b)])
+        self.assertTrue(self.row['disabled'])
+        self.state.credit_spending = access.CreditSpending(self.guard.path)
+        for peer in (observed(b, stale=True), dict(observed(b), windows=[]), observed(b, now=NOW-1300)):
+            self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, peer])
+        # Live workspace replacement between polling and the final inventory read.
+        inventory = copy.deepcopy(self.rows)
+        self.rows[1] = dict(b, id_token={'chatgpt_account_id': 'replacement'})
+        self.state.apply_credit_pool(inventory, [a, observed(b, ('weekly',))])
+        self.assertEqual(self.patches(), [('a', True)])
+        self.state.apply_credit_pool(copy.deepcopy(self.rows), [observed(self.row), observed(self.rows[1])])
+        self.assertEqual(self.patches(), [('a', True), ('a', False)])
+
+    def test_standby_fallback_requires_confirmed_account_wide_loss(self):
+        b = record('b')
+        self.rows.append(b)
+        a = observed(self.row, ('weekly',))
+        def poll(peer):
+            self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, peer])
+        poll(observed(b))
+        b['cooldowns'] = [dict(scope='model', http_status=429, retry_at=usage.stamp(NOW+100))]
+        poll(observed(b))
+        self.assertEqual(self.patches(), [('a', True)])
+        b.pop('cooldowns')
+        poll(dict(observed(b, stale=True), auth_state='sign_in_required'))
+        self.assertEqual(self.patches()[-1], ('a', False))
+        poll(observed(b))
+        b['unavailable'] = True
+        poll(observed(b))
+        self.assertEqual(self.patches(), [('a', True), ('a', False)] * 2)
+
+    def test_refresh_uses_verified_post_cooldown_inventory_in_same_cycle(self):
+        b = dict(record('b'), unavailable=True)
+        self.rows.append(b)
+        self.state.codex_billing = Mock()
+        def cleared(*args, **kw):
+            b['unavailable'] = False
+            return {'outcome': 'cleared'}
+        with patch.object(self.state.usage_cache, 'recover', side_effect=cleared), \
+                patch.object(server, 'fetch_account', return_value=observed(b)):
+            self.state.refresh_usage('codex', b['name'])
+        self.assertEqual(self.patches(), [('a', True)])
+        self.assertEqual(self.state.data['accounts'][1]['availability']['state'], 'ready')
+        self.assertFalse(self.state.data['inventory'][1]['unavailable'])
+
+    def test_failed_recovery_does_not_disable_the_only_working_route(self):
+        b = record('b', disabled=True)
+        self.rows.append(b)
+        self.guard.update(b['email'], spend_credits=False, paused=dict(MARKER, access_identity=access.identity(b)))
+        def unconfirmed(path, body=None, **kw):
+            if path == '/auth-files/status':
+                self.assertEqual((body['auth_index'], body['disabled']), ('b', False))
+                return {}  # No change in the gateway listing.
+            return self.call(path, body, **kw)
+        with patch.object(server, 'api', side_effect=unconfirmed), self.assertLogs(access.__name__, 'WARNING'):
+            self.state.apply_credit_pool(copy.deepcopy(self.rows), [observed(self.row, ('weekly',)), observed(b)])
+        self.assertFalse(self.row['disabled'])
+        self.assertFalse(self.guard.marked(self.row))
+        self.assertTrue(self.guard.marked(b))
+
+    def test_manual_off_not_an_alternative_and_never_auto_resumed(self):
+        b, c = record('b'), record('c', disabled=True)
+        self.rows.extend((b, c))
+        a = observed(self.row, ('weekly',))
+        self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, observed(b), observed(c)])
+        self.state.apply_credit_pool(copy.deepcopy(self.rows), [a, observed(b, ('weekly',)), observed(c)])
+        self.assertEqual(self.patches(), [('a', True), ('a', False)])
+        self.assertTrue(c['disabled'])
 
     def test_api_saved_immediate_pause_and_resume(self):
         code,value=self.post();self.assertEqual(code,200);self.assertFalse(value['enabled']);self.assertIsNotNone(value['paused'])
@@ -458,7 +757,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.assertTrue(a['routing_enabled'])
         self.assertIs(reconcile.call_args.args[-1], deadline)
         self.assertEqual([body['disabled'] for path, body, _ in self.calls
-                          if path == '/auth-files/status'], [False, True])
+                          if path == '/auth-files/status'], [])  # Never enabled, even transiently.
         for stale in (dict(quota_error='unavailable'), dict(quota_checked_at=None),
                       dict(windows=[dict(w, resets_at=NOW-1) for w in observed(self.row, ('weekly',))['windows']])):
             with self.subTest(stale=stale):
