@@ -647,7 +647,8 @@ class DashboardTests(unittest.TestCase):
                 notices.view.return_value = []
                 notices.claude_view.return_value = dict(low=[], out=None, recovered=None)
                 state = app.GatewayState(resets, notices)
-                state.data = {'online':True, 'checked_at':policy.stamp(now), 'accounts':[
+                state.data = {'online':True, 'checked_at':policy.stamp(now),
+                              'inventory':app.providers.inventory_view(rows), 'accounts':[
                     {'id':str(i), 'label':email, 'email':email,
                      'active':True if email == first else active, 'disabled':False, 'access_state':'enabled',
                      'auth_state':'authenticated', 'quota_error':None,
