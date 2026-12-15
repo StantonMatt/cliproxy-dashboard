@@ -31,6 +31,16 @@ test('ok and local codex are ignored; a weekly-limited account is informational'
     assert.deepEqual(view.details, ['2 cuentas · 1 en su límite']);
     assert.equal(view.tooltip, 'Funcionando\n2 cuentas · 1 en su límite\nClic para abrir el panel');
 });
+test('Claude primary quota exhaustion warns only when its whole provider is unavailable', () => {
+    const data = healthy();
+    data.health.accounts.push({provider: 'claude', email: 'claude-a@example.test', status: 'limited'},
+        {provider: 'claude', email: 'claude-b@example.test', status: 'healthy'});
+    assert.equal(describe(data).attention, false);
+    data.health.accounts.at(-1).status = 'limited';
+    assert.equal(describe(data).kind, 'warn');
+    assert.equal(describe(data).attention, true);
+    assert.ok(describe(data, 'en').details.includes('No Claude account available right now'));
+});
 test('dashboard failure has priority over gateway down, which has priority over warnings', () => {
     const data = healthy(); data.health.gateway.status = 'down'; data.health.backup.status = 'failed';
     const state = observe(data);
