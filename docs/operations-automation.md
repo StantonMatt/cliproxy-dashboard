@@ -108,7 +108,7 @@ becomes necessary, plan an explicit maintenance window and verified backup.
 ## Gateway releases
 
 `personal-codex-router-release-check.service` has no timer of its own: the daily
-[gateway upgrade](gateway-auto-upgrade.md) service starts it first, at about 04:00 local
+[gateway upgrade](gateway-auto-upgrade.md) service starts it first, at 09:00 local
 time. The `cliproxyapi` oneshot anonymously reads
 `https://api.github.com/repos/router-for-me/CLIProxyAPI/releases?per_page=30`.
 The upstream slug is also recorded in the gateway-upgrade documents. No GitHub
@@ -142,7 +142,7 @@ desktop notification. Normal `router-ops.py` delivery handles it.
 ## Daily upkeep
 
 Only the owner’s desktop runs this daily T3 Code task. New installs omit it.
-It reports the overnight gateway upgrade, compares deployed files with the repository and deploys reviewed changes file by file.
+It reports the latest gateway upgrade, compares deployed files with the repository and deploys reviewed changes file by file.
 It never runs a full `install-operations.py --apply` or restarts `cliproxyapi`.
 It imports live-only fixes through a reviewed PR and republishes the public copy if it differs from private `main`.
 It checks the README and docs, deletes merged branches and old scratch, and removes `*.bak` files older than 14 days while keeping the newest backup per file.

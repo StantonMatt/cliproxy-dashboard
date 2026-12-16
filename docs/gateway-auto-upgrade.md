@@ -2,14 +2,14 @@
 
 `scripts/upgrade-gateway.py` (deployed to `/opt/personal-codex-router/`) upgrades
 CLIProxyAPI the way the [8.1.12 runbook](gateway-upgrade-8.1.12-2026-12-02.md) did by hand:
-it installs the new release next to the current one, switches only when the gateway is
-idle, smoke-tests it and rolls back on its own if anything fails.
+it installs the new release next to the current one, switches, smoke-tests it and rolls
+back on its own if anything fails.
 
 ## What runs when
 
-`personal-codex-router-gateway-upgrade.timer` fires daily at 04:00 local time, with up to
-15 minutes of random delay. It is `Persistent`, so a run missed while the desktop was off
-happens at the next boot. The root oneshot
+`personal-codex-router-gateway-upgrade.timer` fires daily at 09:00 local time, during the day so
+someone is around if an upgrade misbehaves. It is not `Persistent`: a run missed while the
+desktop was off waits for the next 09:00 rather than switching at boot, possibly at night. The root oneshot
 `personal-codex-router-gateway-upgrade.service`:
 
 1. Starts `personal-codex-router-release-check.service` first, which refreshes the
@@ -30,20 +30,16 @@ happens at the next boot. The root oneshot
      (matched by struct tag or by v8 path in each binary);
    - a change in the native plugin ABI (`sdk/pluginabi/types.go` at both tags; the fast-mode
      plugin needs ABI 1). An unreadable ABI is logged and retried next run without a notice.
-6. Waits for idle until 07:30 at the latest (`--until`; at most `--wait-minutes`, default 180).
-   Idle means the gateway's `GET /v8/management/observability/requests/in-flight` reports
-   0 for 120 s in a row, and no thread loaded in the Codex daemon is running. A stopped
-   daemon counts as idle, and any error counts as busy. Open sockets are not used, because
-   every running Claude Code process keeps several keep-alive connections open even when
-   idle. A run that starts after 07:30, such as a missed run at boot, only stages and
-   pre-checks; the switch waits for the next night.
+6. Does not wait for idle. The gateway is never idle long enough (an earlier 120-second
+   idle wait left 8.1.25 and 8.1.27 staged for nights), so the restart cuts any request in
+   flight and clients retry.
 7. Runs the same tiny Codex and Claude inference probes used after the switch. If either
    fails, it logs the baseline failure and leaves the release staged without rejecting it.
    Otherwise, it runs the regular `personal-codex-router-backup.service`, then copies config,
    auth and drop-ins (with `sha256.json` and the effective unit) to
    `/var/lib/cliproxyapi-upgrade-backups/auto-cutover-<version>-<UTC>/`. It keeps the
-   last three of these. If requests resumed during the backup, it waits up to 10 more
-   minutes for idle, still capped by 07:30, and otherwise stops.
+   last three of these. If `config.yaml` changed during the backup, it stops and retries the
+   next day.
 8. Switches. It drains the usage queue, renames `zz-gateway-<old>.conf` to
    `zz-gateway-<old>.conf.rollback-<new>` and the staged file to `zz-gateway-<new>.conf`,
    then runs `daemon-reload` and restarts `cliproxyapi`. When the base unit selected the old
@@ -70,8 +66,7 @@ happens at the next boot. The root oneshot
 Results go to `/var/lib/personal-codex-router/gateway-upgrade.json`. The dashboard turns
 each event into an inbox notice (`kind: gateway_upgrade`) for a week, and `router-ops.py`
 delivers it to the desktop once. Rollbacks are critical, everything else is normal.
-A refusal or a download failure is posted once per version pair. Never going idle posts
-nothing: the version stays staged, the "available" notice stays, and the next night tries again.
+A refusal or a download failure is posted once per version pair.
 
 ## What it changes on its own
 
@@ -99,11 +94,11 @@ from this run's backup before restarting. It then reloads, restarts, and runs
 the same smoke test against the old version. The new version is added to `rejected` in
 the state file, so it is never retried; a later release is. If the rollback's own smoke
 test fails too, it posts a critical "check the gateway now" notice. An inference probe that
-failed in the baseline is skipped during rollback. The unit allows five hours to complete
+failed in the baseline is skipped during rollback. The unit allows one hour to complete
 and twenty minutes for rollback after a stop; further SIGTERM signals are ignored while
 rolling back. Its shared `/tmp` keeps the desktop daemon's socket symlink visible.
 
-Manual rollback to the previous version, now and without waiting for idle:
+Manual rollback to the previous version, now:
 
 ```sh
 sudo -n systemd-run --unit=pcr-gateway-rollback --wait --pipe --property=PrivateTmp=no --property=TimeoutStopSec=30min \
@@ -117,7 +112,7 @@ rejects the `server.server-id` key; for that, follow the 8.1.12 runbook's rollba
 
 - `upgrade-gateway.py --dry-run [--version X --min-age-hours 0]`: downloads and verifies
   into scratch, runs the pre-check, and prints the switch and prune plan. It changes nothing.
-- `--stage-only`: installs and stages, then stops before waiting.
+- `--stage-only`: installs and stages, then stops before switching.
 - `--version X`: upgrades only to that exact stable version.
 - Watch a run: `journalctl -fu personal-codex-router-gateway-upgrade.service`. One-off runs
   started with `systemd-run --unit=<name> --no-block …` log under `<name>.service`; stop one

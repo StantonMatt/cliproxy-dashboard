@@ -228,8 +228,7 @@ class UpgradeDecisionTests(unittest.TestCase):
             signal.signal(signal.SIGTERM, handler)
 
     def test_upgrade_deferrals_and_switch_exceptions(self):
-        for case in ('baseline codex unavailable', 'baseline claude unavailable', 'unknown ABI', 'past second deadline',
-                     'config changed', 'smoke failure', 'SIGTERM', 'success'):
+        for case in ('baseline codex unavailable', 'baseline claude unavailable', 'unknown ABI', 'config changed', 'smoke failure', 'SIGTERM', 'success'):
             with self.subTest(case), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
                 root = Path(directory)
                 opt, dropins, config = root / 'opt', root / 'dropins', root / 'config.yaml'
@@ -243,7 +242,7 @@ class UpgradeDecisionTests(unittest.TestCase):
                 before = {'config_sha256': hashlib.sha256(b'original').hexdigest(),
                           'inference': {p: case != f'baseline {p} unavailable' for p in upgrade.SMOKE_MODELS}}
                 state = {}
-                notify, backup, prune, wait = Mock(), Mock(return_value=root / 'backup'), Mock(), Mock(return_value=True)
+                notify, backup, prune = Mock(), Mock(return_value=root / 'backup'), Mock()
                 def smoke(version, *_):
                     if version == '8.1.21':
                         if case == 'smoke failure':
@@ -258,16 +257,13 @@ class UpgradeDecisionTests(unittest.TestCase):
                         load_yaml=Mock(return_value={}), plugin_abi=Mock(return_value=1),
                         precheck=Mock(return_value=['plugin ABI unknown'] if case == 'unknown ABI' else []),
                         install=Mock(return_value=opt / '8.1.21/cli-proxy-api'), check_version_output=Mock(),
-                        watcher=Mock(), wait_idle=wait, baseline=Mock(return_value=before), backup=backup,
+                        watcher=Mock(), baseline=Mock(return_value=before), backup=backup,
                         restart=Mock(), smoke=Mock(side_effect=smoke), notify=notify, prune=prune,
                         tested_by_dashboard=Mock(return_value=True)).items():
                     stack.enter_context(patch.object(upgrade, name, value))
-                deadline = dt.datetime.now().astimezone() + dt.timedelta(minutes=5)
-                deadlines = stack.enter_context(patch.object(upgrade, 'switch_deadline',
-                        side_effect=[deadline, None if case == 'past second deadline' else deadline]))
                 handler = signal.signal(signal.SIGTERM, upgrade.terminated)
                 stack.callback(signal.signal, signal.SIGTERM, handler)
-                args = SimpleNamespace(min_age_hours=0, version=None, dry_run=False, stage_only=False, wait_minutes=10, until='07:30')
+                args = SimpleNamespace(min_age_hours=0, version=None, dry_run=False, stage_only=False)
                 with redirect_stdout(io.StringIO()):
                     self.assertEqual(upgrade.upgrade(args), 0)
                 active = upgrade.current_version(upgrade.read_dropins())
@@ -278,12 +274,10 @@ class UpgradeDecisionTests(unittest.TestCase):
                     self.assertEqual(notify.call_args.args[1], 'rolled_back')
                 elif case == 'success':
                     prune.assert_called_once()
-                    self.assertEqual([c.args[2] for c in deadlines.call_args_list], ['07:30', '07:30'])
                 else:
                     self.assertNotIn('rejected', state)
                     notify.assert_not_called()
                     upgrade.restart.assert_not_called()
-                    self.assertEqual(wait.call_count, {'unknown ABI': 0, 'config changed': 2}.get(case, 1))
 
     def test_watcher_configures_desktop_socket(self):
         user = SimpleNamespace(pw_name='operator', pw_uid=1234, pw_gid=1234, pw_dir='/home/operator')
@@ -325,17 +319,6 @@ class UpgradeDecisionTests(unittest.TestCase):
                 ('abi unknown', dict(same, abi=None), ['plugin ABI unknown'])):
             with self.subTest(case):
                 self.assertEqual(upgrade.precheck(config, current, new), expected)
-
-    def test_switch_deadline(self):
-        zone = dt.timezone(dt.timedelta(hours=-3))
-        at = lambda h, m=0: dt.datetime(2026, 12, 12, h, m, tzinfo=zone)
-        for case, now, wait, until, expected in (
-                ('nightly window', at(4, 10), 180, '07:30', at(7, 10)),
-                ('capped by until', at(5), 180, '07:30', at(7, 30)),
-                ('missed run after morning', at(9), 180, '07:30', None),
-                ('manual run', at(18), 600, None, at(18) + dt.timedelta(minutes=600))):
-            with self.subTest(case):
-                self.assertEqual(upgrade.switch_deadline(now, wait, until), expected)
 
     def test_events_deduplicate_repeated_refusals(self):
         state = {}

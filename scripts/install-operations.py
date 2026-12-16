@@ -627,7 +627,7 @@ def main():
         print('Will back up current runtime/settings; install backup/health timers and dashboard changes.')
         print('Install and enable/start personal-codex-router-provider-status.timer (public HTTPS feeds every five minutes).')
         print('Enable daily verified raw usage retention (90 days, private usage-archive; permanent hourly history).')
-        print('Enable the daily gateway upgrade timer (release check, idle switch, smoke test, automatic rollback).')
+        print('Enable the daily gateway upgrade timer (09:00 release check, switch, smoke test, automatic rollback).')
         print(f'Enable personal-codex-router-model-access.timer (new Codex models, every five minutes); create '
               f'{MODEL_CATALOG} (root:cliproxyapi, 2750); retire hand-made codex-router-model-access units; '
               'add the gateway models: catalog section if missing (CLIProxyAPI 8.0.45+, hot reload, no restart).')
