@@ -7,6 +7,7 @@ import "../code/status.js" as RouterStatus
 
 KCM.SimpleKCM {
     property alias cfg_dashboardUrl: urlField.text
+    property alias cfg_dedicatedWindow: dedicated.checked
     property string cfg_language
     readonly property string language: RouterStatus.language(cfg_language, Qt.locale().uiLanguages)
 
@@ -22,6 +23,10 @@ KCM.SimpleKCM {
             visible: RouterStatus.normalizeUrl(urlField.text) === null
             type: Kirigami.MessageType.Warning
             text: RouterStatus.text(language, "urlInvalid")
+        }
+        QQC2.CheckBox {
+            id: dedicated
+            text: RouterStatus.text(language, "dedicatedWindow")
         }
     }
 }

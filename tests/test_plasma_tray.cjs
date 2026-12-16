@@ -119,7 +119,7 @@ test('every status reads in English too, with the same structure', () => {
     const empty = healthy(); empty.health.accounts = [];
     assert.deepEqual(describe(empty, 'en').details, ['No accounts connected']);
     // Every key exists in both languages.
-    for (const key of ['checking', 'open', 'copy', 'switchLanguage', 'urlLabel', 'urlInvalid', 'click'])
+    for (const key of ['checking', 'open', 'copy', 'switchLanguage', 'dedicatedWindow', 'urlLabel', 'urlInvalid', 'click'])
         for (const lang of ['es', 'en']) assert.ok(status.text(lang, key) && !status.text(lang, key).includes('undefined'), key);
 });
 test('language follows a saved choice, else Spanish only for a Spanish system language', () => {
@@ -153,5 +153,67 @@ test('the dashboard address is configurable but must stay on this computer', () 
     state = status.receive(status.receive(state, null, now), null, now);
     assert.deepEqual(status.describe(state, now, 'es', 'http://localhost:9000').details, ['No se puede leer el estado en localhost:9000']);
     assert.deepEqual(status.describe(state, now, 'en').details, ["Can't read the status at 127.0.0.1:8320"]);
+});
+const activation = require('node:fs').readFileSync(require.resolve('../desktop/plasma-tray/package/contents/code/activate.js'), 'utf8');
+const appId = 'chrome-127.0.0.1__-Default';
+function panel(properties = {}) {
+    return {
+        pid: 1234, resourceClass: appId, minimized: false, maximizeMode: 0,
+        windowClassChanged: {connect(fn) { this.emit = fn; }},
+        setMaximize(vertical, horizontal) { this.maximizeMode = Number(vertical) | (Number(horizontal) << 1); },
+        closeWindow() { assert.fail('unexpected close'); },
+        ...properties
+    };
+}
+function click(windows, activeWindow, options = {}) {
+    const results = [];
+    const workspace = {
+        activeWindow, windowList: () => windows,
+        windowAdded: {connect(fn) { this.emit = fn; }},
+        windowRemoved: {connect(fn) { this.emit = fn; }}
+    };
+    const request = {pid: 1234, appId, expires: Date.now() + 8000, service: 'test', opening: false, ...options};
+    require('node:vm').runInNewContext(activation, {workspace, request, callDBus: (...args) => results.push(args.at(-1))});
+    return {workspace, results};
+}
+test('one click restores and maximizes normal, partially maximized, minimized and background panels', () => {
+    for (const state of [{}, {maximizeMode: 1}, {maximizeMode: 2}, {minimized: true, maximizeMode: 3}, {maximizeMode: 3}]) {
+        const target = panel(state);
+        const other = panel({pid: 4567, maximizeMode: 3});
+        const {workspace, results} = click([other, target], state.maximizeMode === 3 ? other : target);
+        assert.deepEqual(results, ['activated']);
+        assert.equal(workspace.activeWindow, target);
+        assert.equal(target.maximizeMode, 3);
+        assert.equal(target.minimized, false);
+    }
+});
+test('only a focused, fully maximized panel closes, never on launch', () => {
+    const target = panel({maximizeMode: 3});
+    assert.deepEqual(click([target], target, {opening: true}).results, ['activated']);
+    let closed = false;
+    target.closeWindow = () => { closed = true; };
+    const {workspace, results} = click([target], target);
+    assert.ok(closed);
+    workspace.windowRemoved.emit(panel());
+    assert.deepEqual(results, []);
+    workspace.windowRemoved.emit(target);
+    assert.deepEqual(results, ['closed']);
+});
+test('only a verified PID and app id match, including a late app id on launch', () => {
+    const other = panel({pid: 5678});
+    const normal = panel({resourceClass: 'google-chrome'});
+    assert.deepEqual(click([other, normal], other).results, ['missing']);
+    const {workspace, results} = click([other], other, {opening: true});
+    workspace.windowAdded.emit(normal);
+    assert.deepEqual(results, []);
+    assert.equal(normal.maximizeMode, 0);
+    normal.resourceClass = appId;
+    normal.windowClassChanged.emit();
+    assert.deepEqual(results, ['activated']);
+    assert.equal(workspace.activeWindow, normal);
+    assert.equal(other.maximizeMode, 0);
+    const late = panel();
+    assert.deepEqual(click([late], late, {expires: 0}).results, []);
+    assert.equal(late.maximizeMode, 0);
 });
 console.log(`Plasma tray: ${count}/${count} passed`);
