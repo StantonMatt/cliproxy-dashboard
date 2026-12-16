@@ -668,7 +668,7 @@ function countdown(epoch) {
 }
 const pacePeriods = {18000:'the 5 hours', 86400:'the day', 604800:'the week'};
 function pace(w, remaining) {
-  if (remaining == null || !(w?.seconds > 0) || !Number.isFinite(w.resets_at)) return null;
+  if (!(remaining > 0) || !(w?.seconds > 0) || !Number.isFinite(w.resets_at)) return null;
   const left = w.resets_at - Date.now()/1000;
   if (left <= 0) return null;
   const time = Math.min(100, left / w.seconds * 100), period = pacePeriods[w.seconds] || 'the window';

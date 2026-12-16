@@ -131,7 +131,8 @@ assert.match(html, /<span>Out · back in 5d 0h · [^<]+<\/span>/);
 const fiveOut = {kind: 'five_hour', label: '5-hour limit', seconds: 18000, remaining: 0, used: 100, resets_at: now() + 2 * H, measured_at: iso(clock), forecast: fc('out')};
 html = claude([weekly(fc('runs_out', {runs_out_at: now() + 3 * H, rate_per_hour: 0.1})), fiveOut], routable);
 assert.match(html, /class="account-card claude-card is-out"/);
-assert.doesNotMatch(html, /<div class="quota-used"[^>]*><span class="forecast/);
+assert.match(html, /Back in 2h 0m/);
+assert.doesNotMatch(html, /pace-bar|<div class="quota-used"[^>]*><span class="forecast/);
 // Routing off reads "Disabled", as on Codex and other cards.
 html = claude([weekly(fc('lasts', {runs_out_at: now() + 40 * D, rate_per_hour: 0.002}))], {routing_id: 'r', routing_enabled: false});
 assert.match(html, /<span>Disabled<\/span><\/button>/);

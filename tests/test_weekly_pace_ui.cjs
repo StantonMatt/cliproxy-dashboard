@@ -25,7 +25,7 @@ for (const [remaining, time, text, warn, under] of [
   [46, 50, 'On pace', false, false], [45, 50, '5% over pace', false, false],
   [36, 50, '14% over pace', false, false], [35, 50, '15% over pace', true, false],
   [54.49, 50, 'On pace', false, true], [54.5, 50, '5% under pace', false, true],
-  [0, 50, '50% over pace', true, false], [100, 120, 'On pace', false, false],
+  [0.1, 50, '50% over pace', true, false], [100, 120, 'On pace', false, false],
   [50, 50, 'On pace', false, false],
 ]) {
   const p = context.pace(weekly(time), remaining);
@@ -33,7 +33,7 @@ for (const [remaining, time, text, warn, under] of [
   assert.equal(p.text, text); assert.equal(p.warn, warn); assert.equal(p.under, under);
 }
 for (const [w, remaining] of [
-  [weekly(), null], [weekly(), undefined], [{resets_at: clock / 1000 + 100}, 50],
+  [weekly(), 0], [weekly(), null], [weekly(), undefined], [{resets_at: clock / 1000 + 100}, 50],
   [{...weekly(), seconds: 0}, 50], [{seconds: WEEK}, 50],
   [{...weekly(), resets_at: null}, 50], [{...weekly(), resets_at: NaN}, 50],
   [{...weekly(), resets_at: '2026-10-10T00:00:00Z'}, 50],
@@ -83,8 +83,8 @@ for (const provider of ['codex', 'claude']) {
   assert.match(fiveOnly, /<div class="quota-track has-pace"/);
   assert.match(fiveOnly, /<div class="quota-used" title="Forecast unavailable · 20% of the 5 hours left · 89% of the allowance left">/);
   const empty = render(provider, [{...w, remaining: 0, used: 100}]);
-  assert.match(empty, /aria-valuetext="0% remaining, 63% of the week left"/);
-  assert.match(empty, /<span style="width:0%"><\/span><i class="pace-bar pace-behind" style="width:63.10%"/);
+  assert.match(empty, /aria-valuenow="0"/);
+  assert.doesNotMatch(empty, /has-pace|pace-bar/);
   assert.match(render(provider, [{...w, ...weekly(110)}]), /class="pace-bar pace-behind" style="width:100.00%"/);
   assert.match(render(provider, [{...w, ...weekly(110), remaining: 100, used: 0}]), /<span style="width:100%"><\/span><i class="pace-bar pace-behind" style="width:100.00%"/);
   assert.match(render(provider, [{...w, ...weekly(10), remaining: 32, used: 68}]), /<span style="width:32%"><\/span><i class="pace-bar" style="width:10.00%" aria-hidden="true"><\/i>/);
