@@ -1,10 +1,12 @@
 """Focused installer and package checks, without touching the desktop."""
 import importlib.util
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'desktop/plasma-tray/package'
@@ -13,11 +15,14 @@ PACKAGE = ROOT / 'desktop/plasma-tray/package'
 def load(name, relative):
     spec = importlib.util.spec_from_file_location(name, ROOT / relative)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    # The installer packages the entire widget directory, including any bytecode.
+    with patch.object(sys, 'dont_write_bytecode', True):
+        spec.loader.exec_module(module)
     return module
 
 
 installer = load('installer', 'desktop/plasma-tray/install.py')
+launcher = load('launcher', 'desktop/plasma-tray/package/contents/code/open_dashboard.py')
 
 
 class FakeDesktop:
@@ -134,14 +139,121 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(installer.spanish({}))
 
 
+class WindowTests(unittest.TestCase):
+    url = 'http://127.0.0.1:8320'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix='tray window ')
+        self.addCleanup(temp.cleanup)
+        self.data = Path(temp.name)
+        self.enterContext(patch.dict(os.environ, {'XDG_DATA_HOME': temp.name}))
+        self.enterContext(patch.dict('sys.modules', {'PyQt6': MagicMock(), 'PyQt6.QtDBus': MagicMock()}))
+        self.browser = self.enterContext(patch.object(launcher.shutil, 'which', return_value='/chrome'))
+        self.start = self.enterContext(patch.object(launcher.subprocess, 'Popen'))
+        self.control = self.enterContext(patch.object(launcher, 'control_window'))
+
+    def test_only_local_dashboard_addresses(self):
+        self.assertEqual(launcher.dashboard_url(' HTTPS://Router.Localhost:08080/ '), 'https://router.localhost:8080')
+        for bad in ('https://other.example', 'http://localhost:0', 'http://localhost:65536',
+                    'http://user@localhost', self.url + '/other', self.url + '?x', self.url + '; echo x'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                launcher.open_dashboard(bad)
+        self.start.assert_not_called()
+        self.control.assert_not_called()
+
+    def test_profiles_are_separate_per_port_and_never_follow_symlinks(self):
+        profile = launcher.profile_for(self.url)
+        other = launcher.profile_for('http://127.0.0.1:9000')
+        self.assertNotEqual(profile, other)
+        other.rmdir()
+        self.assertEqual(profile.stat().st_mode & 0o777, 0o700)
+        profile.rmdir()
+        profile.symlink_to(self.data)
+        with self.assertRaises(ValueError):
+            launcher.profile_for(self.url)
+        profile.unlink()
+        profile.parent.rmdir()
+        profile.parent.symlink_to(self.data)
+        with self.assertRaises(ValueError):
+            launcher.profile_for(self.url)
+
+    def test_same_app_id_cannot_target_another_profile(self):
+        profile = launcher.profile_for(self.url)
+        (profile / 'SingletonLock').symlink_to('host-1234')
+        for sep in ('\0', ' '):
+            for suffix in ('', '-other'):
+                args = sep.join(['/chrome', '--user-data-dir=' + str(profile) + suffix, '--no-first-run', '--app=' + self.url])
+                with patch.object(Path, 'read_bytes', return_value=(args + '\0').encode()):
+                    self.assertEqual(launcher.browser_pid(profile), 1234 if not suffix else None)
+
+    def test_fallback_without_chrome(self):
+        self.browser.return_value = None
+        self.assertEqual(launcher.open_dashboard(self.url), launcher.FALLBACK)
+        self.start.assert_not_called()
+        self.control.assert_not_called()
+
+    def test_snap_and_ubuntu_wrapper_fall_back_before_creating_a_profile(self):
+        wrapper = self.data / 'chromium-browser'
+        wrapper.write_text('#!/bin/sh\nexec /snap/bin/chromium "$@"\n')
+        alias = self.data / 'chromium'
+        self.browser.side_effect = {'chromium': str(alias), 'chromium-browser': str(wrapper)}.get
+        for target in ('snap', 'snapd'):
+            with self.subTest(target=target):
+                (self.data / target).write_bytes(b'\x7fELF')
+                alias.symlink_to(self.data / target)
+                self.assertEqual(launcher.open_dashboard(self.url), launcher.FALLBACK)
+                alias.unlink()
+        self.assertFalse((self.data / 'router-personal-tray').exists())
+        self.start.assert_not_called()
+        self.control.assert_not_called()
+
+    def test_native_chromium_browser_is_supported(self):
+        browser = self.data / 'chromium-browser'
+        browser.write_text('#!/bin/sh\nexec /usr/lib64/chromium-browser/chromium-browser "$@"\n')
+        self.browser.side_effect = {'chromium-browser': str(browser)}.get
+        self.control.return_value = 'activated'
+        with patch.object(launcher, 'browser_pid', side_effect=[None, 1234]):
+            self.assertEqual(launcher.open_dashboard(self.url), 0)
+        self.assertEqual(self.start.call_args.args[0][0], str(browser))
+
+    def test_concurrent_click_cannot_open_another_window(self):
+        with patch.object(launcher.fcntl, 'flock', side_effect=BlockingIOError):
+            self.assertEqual(launcher.open_dashboard(self.url), 0)
+        self.start.assert_not_called()
+        self.control.assert_not_called()
+
+    def test_existing_window_never_launches_a_second_browser(self):
+        for result in ('activated', 'closed', 'failed'):
+            self.control.return_value = result
+            with patch.object(launcher, 'browser_pid', side_effect=[1234, None]):
+                self.assertEqual(launcher.open_dashboard(self.url), int(result == 'failed'))
+            self.control.assert_called_with(1234, self.url, opening=False)
+        self.start.assert_not_called()
+
+    def test_new_window_verified_before_activation_including_a_running_profile(self):
+        for running in (False, True):
+            self.control.side_effect = ['missing', 'activated'] if running else ['activated']
+            with patch.object(launcher, 'browser_pid', side_effect=[1234 if running else None, 5678]):
+                self.assertEqual(launcher.open_dashboard(self.url), 0)
+            self.control.assert_called_with(5678, self.url, opening=True)
+            self.start.assert_called_once()
+            args = self.start.call_args.args[0]
+            self.assertIn('--app=' + self.url, args)
+            self.assertIn('--start-maximized', args)
+            self.assertIn('--user-data-dir=' + str(launcher.profile_for(self.url)), args)
+            self.start.reset_mock()
+
+
 class PackageTests(unittest.TestCase):
-    def test_dashboard_opens_as_a_normal_browser_window(self):
+    def test_normal_browser_by_default_and_optional_window_launcher(self):
         qml = (PACKAGE / 'contents/ui/main.qml').read_text()
         self.assertIn('Qt.openUrlExternally(dashboardUrl)', qml)
-        for removed in ('open_dashboard.py', 'activate.js', 'Plasma5Support', 'KWin', 'skipTaskbar'):
-            self.assertNotIn(removed, qml)
-        self.assertFalse((PACKAGE / 'contents/code/open_dashboard.py').exists())
-        self.assertFalse((PACKAGE / 'contents/code/activate.js').exists())
+        self.assertIn('active: Plasmoid.configuration.dedicatedWindow', qml)
+        self.assertNotIn('import org.kde.plasma.plasma5support', qml)
+        schema = (PACKAGE / 'contents/config/main.xml').read_text()
+        self.assertIn('<entry name="dedicatedWindow" type="Bool">\n      <default>false</default>', schema)
+        page = (PACKAGE / 'contents/ui/configGeneral.qml').read_text()
+        self.assertIn('property alias cfg_dedicatedWindow: dedicated.checked', page)
 
     def test_settings_hold_the_address_and_language(self):
         schema = (PACKAGE / 'contents/config/main.xml').read_text()

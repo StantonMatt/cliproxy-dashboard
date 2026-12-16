@@ -31,8 +31,18 @@ PlasmoidItem {
     // never instantiates compactRepresentation. Activation still never expands.
     fullRepresentation: EmptyRepresentation {}
 
-    // A normal window of the default browser: no window rules or scripts.
+    // Keep optional dependencies out of the default browser path.
+    Loader {
+        id: windowLauncher
+        active: Plasmoid.configuration.dedicatedWindow
+        source: "WindowLauncher.qml"
+    }
+
     function openDashboard() {
+        if (windowLauncher.item) {
+            windowLauncher.item.open(dashboardUrl);
+            return;
+        }
         Qt.openUrlExternally(dashboardUrl);
     }
 

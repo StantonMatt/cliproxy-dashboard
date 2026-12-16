@@ -30,6 +30,7 @@ var STRINGS = {
         copy: 'Copiar dirección del panel',
         // Written in the language it switches to, so either reader finds it.
         switchLanguage: 'Switch to English',
+        dedicatedWindow: 'Abrir en una ventana propia maximizada de Chrome o Chromium',
         urlLabel: 'Dirección del panel:',
         urlInvalid: 'Usa una dirección http o https de este equipo, por ejemplo http://127.0.0.1:8320. Mientras tanto se usa esa.'
     },
@@ -58,6 +59,7 @@ var STRINGS = {
         open: 'Open router dashboard',
         copy: 'Copy dashboard address',
         switchLanguage: 'Cambiar a español',
+        dedicatedWindow: 'Open in a dedicated, maximized Chrome or Chromium window',
         urlLabel: 'Dashboard address:',
         urlInvalid: 'Use an http or https address on this computer, such as http://127.0.0.1:8320. Until then, that address is used.'
     }
