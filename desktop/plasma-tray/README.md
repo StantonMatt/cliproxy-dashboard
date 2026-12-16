@@ -19,8 +19,7 @@ It backs up `~/.config/plasma-org.kde.plasma.desktop-appletsrc` before changes t
 `~/.local/state/router-personal-tray/plasma-backup/`. Plasma is never
 restarted. Run the same command after updating the package; Plasma may keep the previous QML in memory until the next login. If an upgrade
 keeps the previous behaviour, log out and back in when convenient; the installer
-never does this automatically. A new installation loads immediately. It adds no
-window rules, KWin scripts, launchers or browser profiles.
+never does this automatically. A new installation loads immediately.
 
 To remove it:
 
@@ -39,6 +38,33 @@ on this computer (`localhost`, `router.localhost` or `127.0.0.1`) at the root pa
 accepted; until the field holds one, the widget keeps using
 `http://127.0.0.1:8320` and the page says so. Changing it checks the new address
 immediately.
+
+### Optional dedicated window
+
+In **Configure Router personal…**, select **Open in a dedicated, maximized Chrome or
+Chromium window**. Leave it unchecked to keep using the default browser.
+
+One click opens the panel maximized or brings the same window back maximized,
+even if it is minimized or behind another window. Another click closes it only
+when it already has focus and is fully maximized. It stays in the taskbar and
+Alt+Tab. The context menu uses the same action.
+
+This option uses a Plasma 6 Wayland session, KWin scripting, Plasma 5 Support's executable engine,
+Chrome or native Chromium (`chromium` or `chromium-browser`), and PyQt6 QtDBus
+for the system Python (`python3-pyqt6` on Kubuntu). Each click runs a temporary
+KWin script to match the dashboard app
+ID and the browser PID verified against the dedicated profile. The installer
+adds no KWin rule, startup service or permanent script. If PyQt6 or a supported
+browser is missing, the click opens the default browser. This includes systems
+with only the Chromium snap or Ubuntu's `chromium-browser` wrapper.
+
+The first launch creates a profile per dashboard address (including port) under
+`$XDG_DATA_HOME/router-personal-tray/window-*`, normally in `~/.local/share`.
+It has separate cookies from your usual browser. Changing the address leaves
+the previous window alone. Disabling this option or removing the widget keeps
+the profiles and their data.
+
+### Language
 
 The widget speaks Spanish when the system language is Spanish and English
 otherwise. **Switch to English** / **Cambiar a español** in the context menu
@@ -59,6 +85,7 @@ The shared state mapping and both languages are in
 ```sh
 node tests/test_plasma_tray.cjs
 node --check desktop/plasma-tray/package/contents/code/status.js
+node --check desktop/plasma-tray/package/contents/code/activate.js
 python3 -m unittest tests.test_plasma_tray_launcher
 ```
 
