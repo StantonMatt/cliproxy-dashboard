@@ -37,9 +37,13 @@ class ImportPublicPRTests(unittest.TestCase):
             git(repo, 'config', 'user.email', '123+Owner@users.noreply.github.com')
             git(repo, 'config', 'commit.gpgsign', 'false')
         (self.private / 'scripts').mkdir()
-        shutil.copyfile(ROOT / 'scripts/export-public.py', self.private / 'scripts/export-public.py')
-        self.exporter = importer.exporter_module()
-        self.identifier, self.placeholder = self.exporter.REPLACEMENTS[0]
+        # Public exports already map each identifier to itself. Give the temporary
+        # exporter a real substitution shared by the initial export and the importer.
+        pair = ('fixture-source@example.test', 'fixture-public@example.test')
+        self.identifier, self.placeholder = pair
+        script = (ROOT / 'scripts/export-public.py').read_text()
+        (self.private / 'scripts/export-public.py').write_text(
+            script.replace('REPLACEMENTS = (', f'REPLACEMENTS = (\n    {pair!r},', 1))
         (self.private / 'settings.txt').write_text('account=' + self.identifier + '\nunchanged\n')
         (self.private / 'clean.txt').write_text('before\n')
         git(self.private, 'add', '.')
@@ -47,9 +51,11 @@ class ImportPublicPRTests(unittest.TestCase):
         self.base = git(self.private, 'rev-parse', 'HEAD')
         git(self.private, 'update-ref', 'refs/remotes/origin/main', self.base)
         # A real export provides scrubbed content, including a scrubbed exporter.
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            self.assertFalse(self.exporter.export(self.private, 'HEAD', self.root / 'export'))
+        with patch.object(importer, 'ROOT', self.private), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(importer.exporter_module().export(self.private, 'HEAD', self.root / 'export'))
         shutil.copytree(self.root / 'export', self.public, dirs_exist_ok=True)
+        self.assertEqual((self.public / 'settings.txt').read_text(), 'account=' + self.placeholder + '\nunchanged\n')
         git(self.public, 'add', '.')
         git(self.public, 'commit', '-m', 'Public sync', '-m', 'Source commit: ' + self.base[:7])
         git(self.public, 'checkout', '-b', 'contribution')
