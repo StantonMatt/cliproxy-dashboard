@@ -214,8 +214,8 @@ Nightly tests use `site.json`'s `source_checkout` through `heavy`, keep the last
 See [operations automation](docs/operations-automation.md) for archive verification,
 history boundaries, timer behavior and failure handling. Only the
 [automatic upgrade](docs/gateway-auto-upgrade.md) restarts the gateway: it stages each new
-stable release side by side, switches when no request is in flight, smoke-tests it and rolls
-back by itself on failure.
+stable release side by side, switches at 09:00 without waiting for idle, smoke-tests it and
+rolls back by itself on failure.
 
 Dated operational evidence is retained in `docs/` and below. It records the original deployment, not a clean-machine acceptance test.
 

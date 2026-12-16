@@ -2,9 +2,9 @@
 Description=Daily CLIProxyAPI release check and automatic upgrade
 
 [Timer]
-OnCalendar=*-*-* 04:00:00
-RandomizedDelaySec=15min
-Persistent=true
+# Daytime, so someone is around if an upgrade misbehaves.
+# Not Persistent: a catch-up run at boot could restart the gateway at night.
+OnCalendar=*-*-* 09:00:00
 Unit=personal-codex-router-gateway-upgrade.service
 
 [Install]

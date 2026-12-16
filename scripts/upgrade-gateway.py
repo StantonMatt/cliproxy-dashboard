@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Upgrade CLIProxyAPI to the newest verified stable release, side by side.
 
-Stage the release under /opt/cliproxyapi/<version>, refuse risky releases, wait until the
-gateway is idle, switch drop-ins, smoke-test, and roll back automatically on failure.
+Stage the release under /opt/cliproxyapi/<version>, refuse risky releases, switch drop-ins,
+smoke-test, and roll back automatically on failure.
 Results become dashboard notices through gateway-upgrade.json. Runs as root; never prints secrets.
 """
 import argparse
-import asyncio
 import datetime as dt
 import fcntl
 import hashlib
@@ -45,8 +44,6 @@ GATEWAY = 'http://127.0.0.1:8317'
 DASHBOARD_HEALTH = 'http://127.0.0.1:8320/api/health'
 KEEP_VERSIONS = 3  # the current version plus two previous ones
 KEEP_BACKUPS = 3
-QUIET_SECONDS = 120
-POLL_SECONDS = 5
 SMOKE_MODELS = {'codex': 'gpt-6.2-astra', 'claude': 'claude-haiku-5-5'}
 # Effective settings that must match the config file on the new process (read via the v8 config).
 SETTINGS = ('server.kv-store.disabled', 'routing.retry.request-retry', 'routing.retry.max-retry-interval',
@@ -220,18 +217,6 @@ def precheck(config, current, new):
     return reasons
 
 
-def switch_deadline(now, wait_minutes, until=None):
-    """Latest local time to start a switch; None when already outside the until window."""
-    deadline = now + dt.timedelta(minutes=wait_minutes)
-    if until:
-        hour, minute = map(int, until.split(':'))
-        end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-        if end <= now:
-            return None
-        deadline = min(deadline, end)
-    return deadline
-
-
 def record_event(state, outcome, frm, to, message, now, urgency='normal'):
     """Append one notice-worthy event; the same outcome for the same versions is recorded once."""
     events = state.setdefault('events', [])
@@ -378,40 +363,6 @@ def management_up():
         LOOPBACK.open(GATEWAY + '/v0/management/config', timeout=5)
     except HTTPError as error:
         return error.code == 401
-    return False
-
-
-def in_flight():
-    return int(call('/v8/management/observability/requests/in-flight', management=True, timeout=10)[1]['in_flight'])
-
-
-def codex_idle(module):
-    """No loaded Codex daemon thread is running; a stopped daemon counts as idle."""
-    snapshot = asyncio.run(module.daemon_snapshot())
-    return not snapshot['running'] or snapshot['idle']
-
-
-def wait_idle(deadline, module):
-    """No request in flight for QUIET_SECONDS and no Codex turn running; fails closed on errors."""
-    quiet_since = None
-    while dt.datetime.now().astimezone() < deadline:
-        try:
-            busy = in_flight() > 0
-        except Exception:
-            busy = True
-        now = time.monotonic()
-        if busy:
-            quiet_since = None
-        elif quiet_since is None:
-            quiet_since = now
-        elif now - quiet_since >= QUIET_SECONDS:
-            try:
-                if codex_idle(module) and dt.datetime.now().astimezone() < deadline:
-                    return True
-            except Exception:
-                pass
-            quiet_since = None
-        time.sleep(POLL_SECONDS)
     return False
 
 
@@ -727,7 +678,7 @@ def upgrade(args):
                 % prune_plan(installed, apply_plan(staged, plan), new, rejected=state.get('rejected', []), base=base))
             return 0
         path = install(new, binary)
-        del binary  # ~85 MB; the wait below can last hours
+        del binary  # ~85 MB
     check_version_output(path, new)
     stage_dropin(current, new, base)
     refusals = [reason for reason in reasons if reason != 'plugin ABI unknown']
@@ -740,24 +691,12 @@ def upgrade(args):
     log('Pre-check passed')
     if args.stage_only:
         return 0
-    deadline = switch_deadline(dt.datetime.now().astimezone(), args.wait_minutes, args.until)
-    if deadline is None:
-        log(f'Outside the switch window (until {args.until}); {new} stays staged for the next run')
-        return 0
     module = watcher()
-    log(f'Waiting until {deadline:%Y-%m-%d %H:%M} for {QUIET_SECONDS} s without in-flight requests')
-    if not wait_idle(deadline, module):
-        log(f'The gateway never went idle; {new} stays staged for the next run')
-        return 0
     before = baseline()
     if not all(before['inference'].values()):
         log(f'Baseline inference unavailable; {new} stays staged for the next run')
         return 0
     saved = backup(new)
-    deadline = switch_deadline(dt.datetime.now().astimezone(), 10, args.until)
-    if deadline is None or not wait_idle(deadline, module):
-        log(f'Activity resumed during the backup; {new} stays staged for the next run')
-        return 0
     # A config write since the baseline (dashboard, move, management) would fail the smoke test
     # and be undone by the rollback's restore, so wait for the next run instead.
     if {hashlib.sha256(path.read_bytes()).hexdigest()
@@ -807,11 +746,7 @@ def main():
     parser.add_argument('--rollback', action='store_true', help='Switch back to the previous version now and smoke-test it')
     parser.add_argument('--version', help='Upgrade only to this exact stable version')
     parser.add_argument('--min-age-hours', type=float, default=24, help='Skip releases younger than this (default 24)')
-    parser.add_argument('--wait-minutes', type=int, default=180, help='How long to wait for an idle gateway (default 180)')
-    parser.add_argument('--until', help='Local HH:MM after which no switch starts (timer runs use 07:30)')
     args = parser.parse_args()
-    if args.until and not re.fullmatch(r'([01]\d|2[0-3]):[0-5]\d', args.until):
-        parser.error('--until must be HH:MM')
     if os.geteuid() != 0:
         parser.error('run as root')
     os.umask(0o022)
