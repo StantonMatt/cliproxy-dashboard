@@ -38,6 +38,7 @@ CLIENT_KEY, MANAGEMENT_KEY = 'isolated-upgrade-client', 'isolated-upgrade-manage
 CODEX_MODELS = ('gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-5.6-sol',
                 'gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna')
 CLAUDE_MODELS = ('claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5')
+DEFAULT_MODEL = {'codex': 'gpt-6-luna', 'claude': 'claude-sonnet-5-5'}
 
 
 def synthetic_signature():
@@ -192,6 +193,8 @@ class Lab:
         print(f'Isolated gateway PID {self.proc.pid}, port {self.port}; mock port {self.mock.server_port}', flush=True)
         self.evidence.update(gateway_pid=self.proc.pid, gateway_port=self.port, mock_port=self.mock.server_port)
         wait_for(lambda: len(self.management('/auth-files').get('files', [])) == 4)
+        # Auth files are listed before their clients register models; /v1 calls 400 until then.
+        wait_for(lambda: set(DEFAULT_MODEL.values()) <= {m['id'] for m in self.request('/v1/models')['data']})
         self.evidence['version'] = self.version
 
     def request(self, path, body=None, key=CLIENT_KEY, method=None, headers=None):
@@ -213,11 +216,11 @@ class Lab:
     def call(self, provider, session=None, model=None, extra=None, extra_headers=None):
         session = session or str(uuid.uuid4())
         if provider == 'codex':
-            body = {'model': model or 'gpt-6-luna', 'input': 'synthetic', 'instructions': 'synthetic',
+            body = {'model': model or DEFAULT_MODEL['codex'], 'input': 'synthetic', 'instructions': 'synthetic',
                     'prompt_cache_key': session, 'stream': False}
             path = '/v1/responses'
         else:
-            body = {'model': model or 'claude-sonnet-5-5', 'max_tokens': 64, 'stream': False,
+            body = {'model': model or DEFAULT_MODEL['claude'], 'max_tokens': 64, 'stream': False,
                     'messages': [{'role': 'user', 'content': 'synthetic'}]}
             path = '/v1/messages'
         headers = {'session_id': session, 'X-Claude-Code-Session-Id': session,
