@@ -61,6 +61,7 @@ DB = Path('/var/lib/personal-codex-router/usage.sqlite3')
 PREFERENCE = Path('/var/lib/personal-codex-router-routing/status.json')
 # Builds where a TTL change was verified to replace the selector and release every pin; separate from
 # sign-in's TESTED_GATEWAYS, whose check never touches affinity. See docs/move-conversations-2026-10-17.md.
+# scripts/upgrade-gateway.py validates new releases and records them under 'moves' in account_add.VALIDATED.
 MOVE_TESTED_GATEWAYS = ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12', '8.1.21', '8.1.23')
 MOVE_REQUEST_DIR = Path('/run/personal-codex-router-move-request')
 MOVE_RESULT = Path('/run/personal-codex-router-move/result.json')
@@ -635,7 +636,8 @@ def move_available(request_dir=None, helper=None):
 
 def move_tested(config):
     """Whether the gateway build that served this config is one where a TTL change was verified to drop pins."""
-    return getattr(config, 'version', None) in MOVE_TESTED_GATEWAYS
+    version = getattr(config, 'version', None)
+    return version in MOVE_TESTED_GATEWAYS or version in account_add.validated_gateways('moves')
 
 
 def _duration(value):

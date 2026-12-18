@@ -39,6 +39,18 @@ PLUGIN_STATUS = Path('/var/lib/cliproxyapi/fast-mode-plugin-status.json')
 STATE = Path('/var/lib/personal-codex-router/gateway-upgrade.json')
 BACKUPS = Path('/var/lib/cliproxyapi-upgrade-backups')
 SIGNIN = Path('/opt/personal-codex-router/dashboard/signin.py')
+SERVER = Path('/opt/personal-codex-router/dashboard/server.py')
+# Versions the isolated harnesses passed, per dashboard feature; the dashboard (cliproxyapi) reads it.
+VALIDATED = Path('/var/lib/personal-codex-router/validated-gateways.json')
+# feature: (label, hardcoded dashboard list, harness and its arguments, stdout lines that prove a pass)
+FEATURES = {
+    'signin': ('sign-in', (SIGNIN, 'TESTED_GATEWAYS'),
+               ('gateway_replace_integration.py', '--assume-tested'), ()),
+    'moves': ('moves', (SERVER, 'MOVE_TESTED_GATEWAYS'),
+              ('gateway_upgrade_isolated.py', '--moves-only', '--output', '/tmp/moves.json'),
+              ('PASS codex in-place TTL change releases pin', 'PASS claude in-place TTL change releases pin')),
+}
+VALIDATE_SECONDS = 300  # per harness; each takes under two minutes
 LOCK = Path('/run/lock/personal-codex-router-gateway-upgrade.lock')
 GATEWAY = 'http://127.0.0.1:8317'
 DASHBOARD_HEALTH = 'http://127.0.0.1:8320/api/health'
@@ -366,9 +378,92 @@ def management_up():
     return False
 
 
-def tested_by_dashboard(version):
-    match = re.search(r'^TESTED_GATEWAYS = \(([^)]*)\)', SIGNIN.read_text(), re.M) if SIGNIN.exists() else None
-    return bool(match) and repr(version) in match.group(1)
+def load_validated(path=VALIDATED):
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, ValueError):
+        return {}
+    return {f: v for f, v in value.items() if f in FEATURES and isinstance(v, list)} if isinstance(value, dict) else {}
+
+
+def tested_by_dashboard(version, path=VALIDATED):
+    """The features the dashboard enables for a version: in its hardcoded list or recorded by validation."""
+    recorded = load_validated(path)
+    result = {}
+    for feature, (_, (source, name), _, _) in FEATURES.items():
+        match = re.search(rf'^{name} = \(([^)]*)\)', source.read_text(), re.M) if source.exists() else None
+        result[feature] = version in recorded.get(feature, []) or bool(match) and repr(version) in match.group(1)
+    return result
+
+
+def record_validated(feature, version, path=VALIDATED):
+    value = load_validated(path)
+    value[feature] = sorted(set(value.get(feature, [])) | {version}, key=lambda v: vkey(v) or ())
+    fd, name = tempfile.mkstemp(prefix='.validated-gateways-', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as stream:
+            os.fchmod(stream.fileno(), 0o644)  # the dashboard runs as cliproxyapi
+            json.dump(value, stream)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def validate(version, binary, tests=HERE / 'tests', path=VALIDATED):
+    """Run the isolated harness of each feature not yet on for the version, as a throwaway DynamicUser; record passes.
+
+    Harnesses use synthetic credentials and loopback mocks on their own ports, never the live gateway.
+    Returns {feature: reason} for failures; reasons carry only check names, exit codes and exception types.
+    """
+    failures, enabled = {}, tested_by_dashboard(version, path)
+    for feature, (label, _, (script, *extra), proof) in FEATURES.items():
+        if enabled[feature]:
+            continue
+        started = time.monotonic()
+        try:
+            result = run('systemd-run', '--quiet', '--wait', '--pipe', '--collect', '--property=DynamicUser=yes',
+                         '--property=PrivateTmp=yes', f'--property=RuntimeMaxSec={VALIDATE_SECONDS}',
+                         '--setenv=HOME=/tmp', f'--setenv=PYTHONPATH={HERE}', '/usr/bin/python3',
+                         str(tests / script), '--binary', str(binary), *extra,
+                         timeout=VALIDATE_SECONDS + 60, check=False)
+            reason = validation_failure(feature, version, result, proof)
+            if not reason:
+                record_validated(feature, version, path)
+        except Exception as error:  # a crashed check only leaves its feature off; it never blocks an upgrade
+            reason = f'crashed ({describe(error)})'
+        log(f'Validation of {label} on {version}: {reason or "passed"} ({time.monotonic() - started:.0f} s)')
+        if reason:
+            failures[feature] = reason
+    return failures
+
+
+def validation_failure(feature, version, result, proof):
+    """None when the harness output proves a pass on this version, else a short reason without its output."""
+    if feature == 'signin':
+        try:
+            summary = json.loads(result.stdout)
+        except ValueError:
+            return f'no result (exit {result.returncode})'
+        failed = sorted(k for k, v in summary.items() if isinstance(v, dict) and v.get('failed'))
+        if failed:
+            return 'failed ' + ', '.join(failed)
+        if result.returncode or summary.get('ok') is not True or summary.get('gateway', {}).get('version') != version:
+            return f'not proven (exit {result.returncode})'
+        return None
+    lines = result.stdout.splitlines()
+    if result.returncode or not all(line in lines for line in proof):
+        failed = [line.removeprefix('FAIL ') for line in lines if line.startswith('FAIL ')]
+        return 'failed ' + ', '.join(failed) if failed else f'not proven (exit {result.returncode})'
+    return None
+
+
+def validation_note(version, failures):
+    off = [FEATURES[f][0] for f, on in tested_by_dashboard(version).items() if not on]
+    if not off:
+        return ''
+    why = '; '.join(f'{FEATURES[f][0]} check {reason}' for f, reason in failures.items())
+    return f' · dashboard {" and ".join(off)} off until validated' + (f' ({why})' if why else '')
 
 
 # ---- State ----
@@ -656,6 +751,8 @@ def upgrade(args):
                                   state.get('rejected', []), args.version)
     if not new:
         log(f'Gateway {current} is current (no eligible newer stable release)')
+        if running_version() == current:  # a failed or missed validation is retried daily
+            validate(current, OPT / current / 'cli-proxy-api')
         return 0
     log(f'Selected {new} (running {current})')
     with tempfile.TemporaryDirectory(prefix='gateway-upgrade-', dir='/var/tmp') as scratch:
@@ -691,6 +788,7 @@ def upgrade(args):
     log('Pre-check passed')
     if args.stage_only:
         return 0
+    failures = validate(new, path)  # never blocks the switch; a failed check only leaves its feature off
     module = watcher()
     before = baseline()
     if not all(before['inference'].values()):
@@ -713,13 +811,24 @@ def upgrade(args):
             raise
         log(f'Smoke test failed: {describe(error)}; rolling back to {current}')
         return 0 if roll_back(new, before, module, state, describe(error), saved=saved, base=base) else 1
-    note = '' if tested_by_dashboard(new) else ' · dashboard sign-in and moves stay off until it is validated'
-    notify(state, 'upgraded', current, new, f'Gateway upgraded to {new} (from {current}); smoke test passed{note}')
+    notify(state, 'upgraded', current, new,
+           f'Gateway upgraded to {new} (from {current}); smoke test passed{validation_note(new, failures)}')
     try:
         prune(new, state.get('rejected', []), base)
     except Exception as error:
         log(f'Pruning old versions failed ({describe(error)}); they stay until the next upgrade')
     return 0
+
+
+def validate_running():
+    """Validate the running version for the dashboard without switching or restarting."""
+    version = running_version()
+    if not version:
+        raise StepError('the gateway is not running a versioned binary')
+    failures = validate(version, OPT / version / 'cli-proxy-api')
+    off = validation_note(version, failures)
+    log(f'Gateway {version}: dashboard sign-in and moves are on' if not off else f'Gateway {version}{off}')
+    return 1 if failures else 0
 
 
 def manual_rollback():
@@ -744,8 +853,10 @@ def main():
     parser.add_argument('--dry-run', action='store_true', help='Download and pre-check in scratch only; change nothing')
     parser.add_argument('--stage-only', action='store_true', help='Install and stage the release, then stop before switching')
     parser.add_argument('--rollback', action='store_true', help='Switch back to the previous version now and smoke-test it')
+    parser.add_argument('--validate', action='store_true',
+                        help='Validate the running version for dashboard sign-in and moves; no switch or restart')
     parser.add_argument('--version', help='Upgrade only to this exact stable version')
-    parser.add_argument('--min-age-hours', type=float, default=24, help='Skip releases younger than this (default 24)')
+    parser.add_argument('--min-age-hours', type=float, default=12, help='Skip releases younger than this (default 12)')
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error('run as root')
@@ -758,6 +869,8 @@ def main():
             log('Another gateway upgrade is running; leaving it to finish')
             return 0
         try:
+            if args.validate:
+                return validate_running()
             return manual_rollback() if args.rollback else upgrade(args)
         except (Terminated, StepError, OSError, ValueError, subprocess.SubprocessError) as error:
             log(f'Gateway upgrade stopped: {describe(error)}')

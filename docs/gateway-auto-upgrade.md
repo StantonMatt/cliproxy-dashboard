@@ -17,8 +17,9 @@ desktop was off waits for the next 09:00 rather than switching at boot, possibly
    so the two can't race.
 2. Reads the current version from the active `zz-gateway-<version>.conf` drop-in, falling
    back to the base unit's `ExecStart` on fresh installs, and checks the live process's binary.
-3. Picks the newest stable GitHub release that is newer than that, at least 24 hours old
-   (`--min-age-hours`), and not rejected by an earlier rollback.
+3. Picks the newest stable GitHub release that is newer than that, at least 12 hours old
+   (`--min-age-hours`; 24 hours left releases up to two days behind with one 09:00 run), and not
+   rejected by an earlier rollback.
 4. Downloads it into a fresh private scratch directory. The archive must match
    `checksums.txt`, and both files must match GitHub's asset digests. It then installs
    `/opt/cliproxyapi/<version>/cli-proxy-api` (root, 0755), checks that `-h` reports the
@@ -30,21 +31,23 @@ desktop was off waits for the next 09:00 rather than switching at boot, possibly
      (matched by struct tag or by v8 path in each binary);
    - a change in the native plugin ABI (`sdk/pluginabi/types.go` at both tags; the fast-mode
      plugin needs ABI 1). An unreadable ABI is logged and retried next run without a notice.
-6. Does not wait for idle. The gateway is never idle long enough (an earlier 120-second
+6. Validates the staged binary for the dashboard (see [Dashboard validation](#dashboard-validation)).
+   A failed check never stops the upgrade; it only leaves that feature off.
+7. Does not wait for idle. The gateway is never idle long enough (an earlier 120-second
    idle wait left 8.1.25 and 8.1.27 staged for nights), so the restart cuts any request in
    flight and clients retry.
-7. Runs the same tiny Codex and Claude inference probes used after the switch. If either
+8. Runs the same tiny Codex and Claude inference probes used after the switch. If either
    fails, it logs the baseline failure and leaves the release staged without rejecting it.
    Otherwise, it runs the regular `personal-codex-router-backup.service`, then copies config,
    auth and drop-ins (with `sha256.json` and the effective unit) to
    `/var/lib/cliproxyapi-upgrade-backups/auto-cutover-<version>-<UTC>/`. It keeps the
    last three of these. If `config.yaml` changed during the backup, it stops and retries the
    next day.
-8. Switches. It drains the usage queue, renames `zz-gateway-<old>.conf` to
+9. Switches. It drains the usage queue, renames `zz-gateway-<old>.conf` to
    `zz-gateway-<old>.conf.rollback-<new>` and the staged file to `zz-gateway-<new>.conf`,
    then runs `daemon-reload` and restarts `cliproxyapi`. When the base unit selected the old
    version, only the staged file is renamed; the base unit stays available for rollback.
-9. Smoke-tests the new process:
+10. Smoke-tests the new process:
    - Management answers within 60 s.
    - The binary and `X-CPA-VERSION` match the new version.
    - The `config.yaml` SHA-256, owner and mode are unchanged.
@@ -59,20 +62,51 @@ desktop was off waits for the next 09:00 rather than switching at boot, possibly
    - The new PID refreshes the fast-mode plugin status file.
    - The overlay catalog refresh reports both overlay paths.
    - The dashboard's `/api/health` reports a healthy gateway.
-10. On success, it prunes old versions and posts one "Gateway upgraded" notice. If the new
-   version isn't in the dashboard's sign-in allowlist yet, the notice says that sign-in
-   and conversation moves stay off.
+11. On success, it prunes old versions and posts one "Gateway upgraded" notice. If a
+   dashboard feature is still off for the new version, the notice names it and the failed check.
 
 Results go to `/var/lib/personal-codex-router/gateway-upgrade.json`. The dashboard turns
 each event into an inbox notice (`kind: gateway_upgrade`) for a week, and `router-ops.py`
 delivers it to the desktop once. Rollbacks are critical, everything else is normal.
 A refusal or a download failure is posted once per version pair.
 
+## Dashboard validation
+
+Dashboard Codex sign-in and conversation moves only run on gateway versions proven safe for them.
+The hardcoded lists (`TESTED_GATEWAYS` in `dashboard/signin.py`, `MOVE_TESTED_GATEWAYS` in
+`dashboard/server.py`) cover releases up to 8.1.23. Newer ones are validated automatically:
+
+- **Sign-in:** `tests/gateway_replace_integration.py --assume-tested` (50 randomized replacements,
+  12 in-flight refresh races, the next-refresh, idle Pro→Free and restart checks).
+- **Moves:** `tests/gateway_upgrade_isolated.py --moves-only`: pin a Codex and a Claude session, change
+  the TTL in place, and require `cache miss, new binding` on the next request.
+
+Both run against the exact binary on loopback with synthetic credentials and mock upstreams, never
+the live gateway, its config or its accounts. They are installed under
+`/opt/personal-codex-router/tests/` and run in a transient `systemd-run` unit as a throwaway
+`DynamicUser` with a private `/tmp`, so they never run as root or from a checkout. Each takes about
+a minute and is stopped after 5 minutes. The sign-in harness uses fixed ports 18417/18419; the move
+harness picks free ports.
+
+Each pass is added to `/var/lib/personal-codex-router/validated-gateways.json`
+(`{"signin": [...], "moves": [...]}`, root 0644). The dashboard accepts a version that is in its
+hardcoded list or in this file for that feature; a missing or unreadable file means the hardcoded
+lists only.
+The journal and notices show only check names, exit codes and exception types, never harness output.
+
+A run that finds no newer release validates the running version if a feature is still off for it,
+so a failed or interrupted check is retried at the next 09:00. To validate the running version now,
+without switching or restarting (it takes the upgrade lock):
+
+```sh
+sudo -n /usr/bin/python3 /opt/personal-codex-router/upgrade-gateway.py --validate
+```
+
 ## What it changes on its own
 
 - New `/opt/cliproxyapi/<version>/` directories and `zz-gateway-*` drop-ins.
 - One gateway restart per upgrade, plus one more if it rolls back.
-- Backups and its state file.
+- Backups, its state file and `validated-gateways.json`.
 - Pruning after a successful upgrade. It keeps the current version, the two older
   non-rejected versions below it, its rollback target, the base unit's version and any newer
   non-rejected staged ones. Rejected releases and their staged selectors are deleted.
@@ -117,9 +151,7 @@ rejects the `server.server-id` key; for that, follow the 8.1.12 runbook's rollba
 - Watch a run: `journalctl -fu personal-codex-router-gateway-upgrade.service`. One-off runs
   started with `systemd-run --unit=<name> --no-block …` log under `<name>.service`; stop one
   before it switches with `sudo -n systemctl stop <name>.service`.
-- After a version change, run the isolated gates (`tests/gateway_replace_integration.py`,
-  `tests/gateway_upgrade_isolated.py`) before adding it to the dashboard's
-  `TESTED_GATEWAYS` / `MOVE_TESTED_GATEWAYS`.
+- `--validate`: validates the running version for dashboard sign-in and moves; see above.
 
 ## First run: 8.1.12 → 8.1.21 (2026-12-11)
 

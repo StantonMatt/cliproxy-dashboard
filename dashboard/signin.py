@@ -21,6 +21,7 @@ import time
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import account_access as access
+from account_add import validated_gateways
 import credential_replace
 import routing_policy
 from request_deadline import LOCK_WAIT_SECONDS, MANAGEMENT_CALL_SECONDS, RequestDeadline
@@ -33,7 +34,8 @@ VERIFY = 'https://auth.openai.com/codex/device'
 REDIRECT = 'https://auth.openai.com/deviceauth/callback'
 AUTH = 'https://api.openai.com/auth'
 # Gateway builds whose Codex persistence was validated with
-# tests/gateway_replace_integration.py. Extend only after re-running it.
+# tests/gateway_replace_integration.py. Extend only after re-running it; scripts/upgrade-gateway.py
+# runs it on each new release and records passes in account_add.VALIDATED.
 TESTED_GATEWAYS = ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12', '8.1.21', '8.1.23')
 # The gateway's own /api-call timeout (defaultAPICallTimeout, api_tools.go:24), plus margin.
 ECHO_LINGER_SECONDS = 65
@@ -481,7 +483,8 @@ class SigninManager:
 
     @staticmethod
     def tested(config):
-        return getattr(config, 'version', None) in TESTED_GATEWAYS
+        version = getattr(config, 'version', None)
+        return version in TESTED_GATEWAYS or version in validated_gateways('signin')
 
     def save(self, session, tokens):
         """Write the new tokens to disk under the gateway's credential lock. Raises before writing."""

@@ -356,7 +356,8 @@ layout no longer shifts. It offers the same choices and sends the same requests.
 ## Gateway upgrades
 
 Moves are disabled on any gateway version not in `MOVE_TESTED_GATEWAYS`
-(`dashboard/server.py`), 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23 in this checkout, because on another build the
+(`dashboard/server.py`), 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23 in this checkout,
+or under `moves` in `/var/lib/personal-codex-router/validated-gateways.json`, because on another build the
 TTL readback could report `moved` even if the gateway didn’t release its pins.
 Legacy 8.0.7 is unverified for moves and would disable them. 8.1.23 has been live since
 2026-12-12 (see [upgrades](gateway-auto-upgrade.md)), with 8.1.21 as its rollback target. The
@@ -364,8 +365,10 @@ list is separate from sign-in’s `TESTED_GATEWAYS` in `dashboard/signin.py`:
 sign-in’s check verifies credential persistence and never touches affinity, so
 adding a version there must not enable moves.
 
-Before adding a version, verify that on that build a TTL change replaces the
-selector and so releases every pin:
+The [automatic upgrader](gateway-auto-upgrade.md#dashboard-validation) runs step 2 below
+(`tests/gateway_upgrade_isolated.py --moves-only`) on each new release and records it in that file
+when it passes. Before adding a version to the hardcoded list by hand, verify that on that build a
+TTL change replaces the selector and so releases every pin:
 
 1. Re-check the upstream source: the normalized routing state in
    `service_config.go` and the inode watch behavior in

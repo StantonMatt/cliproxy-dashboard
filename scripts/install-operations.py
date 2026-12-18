@@ -51,6 +51,8 @@ SCRIPTS = ('site_config.py', 'collect-usage.py', 'collect-request-outcomes.py', 
            'router-ops.py', 'router-preview.py', 'router-preview.mjs', 'renew-preview-cert.py', 'retain-usage.py',
            'check-gateway-release.py', 'upgrade-gateway.py', 'run-tests.py', 'nightly-tests.py', 'publish-public-copy.py',
            'watch-model-access.py', 'push-orchestration-mode.py')
+# upgrade-gateway.py runs these isolated harnesses on each new release (they import dashboard/ and gateway_config).
+VALIDATION = ('gateway_replace_integration.py', 'gateway_upgrade_isolated.py', 'fixtures/config-v8-nested.yaml')
 CACHES = {'__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache'}
 PREVIEW_BIND = None
 PREVIEW_TLS_HOSTNAME = None
@@ -215,6 +217,7 @@ def install_files(claude_watch_only=False, account_access_only=False, t3_usage_o
                     (ROOT / 'scripts/personal-codex-router-dashboard.service',
                      Path('/etc/systemd/system/personal-codex-router-dashboard.service'), 0o644)]
     files = [(ROOT / 'scripts' / name, DEST / name, 0o755) for name in SCRIPTS]
+    files += [(ROOT / 'tests' / name, DEST / 'tests' / name, 0o644) for name in VALIDATION]
     dashboard = ROOT / 'dashboard'
     for source in sorted(dashboard.rglob('*')):
         relative = source.relative_to(dashboard)

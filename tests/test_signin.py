@@ -72,6 +72,19 @@ class SigninTests(unittest.TestCase):
         self.assertEqual(self.gateway.field_patches, [])
         self.assertEqual(self.gateway.patches, [])
 
+    def test_recorded_signin_validation_enables_an_untested_build(self):
+        import account_add
+        config = signin.ManagementResponse({}, '9.9.9')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'validated-gateways.json'
+            for content, tested in (('{"signin": ["9.9.9"]}', True), ('{"moves": ["9.9.9"]}', False),
+                                    ('{not json', False), (None, False)):
+                with self.subTest(content=content), patch.object(account_add, 'VALIDATED', path):
+                    path.unlink(missing_ok=True)
+                    if content is not None:
+                        path.write_text(content)
+                    self.assertEqual(signin.SigninManager.tested(config), tested)
+
     def test_start_join_cancel_from_another_device_and_opaque_handle(self):
         first = self.start()
         second = self.manager.start('account-a', self.gateway.identity)

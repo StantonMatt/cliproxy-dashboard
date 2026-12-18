@@ -368,6 +368,9 @@ class InstallOperationsTests(unittest.TestCase):
         self.assertTrue(all(source.is_file() for source in sources))
         self.assertEqual(len(files), len(destinations))
         self.assertIn(Path('/usr/local/bin/router-preview'), destinations)
+        # upgrade-gateway.py validates each new release with these harnesses.
+        for name in ('gateway_replace_integration.py', 'gateway_upgrade_isolated.py', 'fixtures/config-v8-nested.yaml'):
+            self.assertIn(installer.DEST / 'tests' / name, destinations)
 
     def test_dashboard_discovery_includes_new_assets_and_excludes_caches(self):
         with tempfile.TemporaryDirectory(dir=ROOT) as directory:

@@ -7,6 +7,7 @@ import io
 import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -259,7 +260,8 @@ class UpgradeDecisionTests(unittest.TestCase):
                         install=Mock(return_value=opt / '8.1.21/cli-proxy-api'), check_version_output=Mock(),
                         watcher=Mock(), baseline=Mock(return_value=before), backup=backup,
                         restart=Mock(), smoke=Mock(side_effect=smoke), notify=notify, prune=prune,
-                        tested_by_dashboard=Mock(return_value=True)).items():
+                        validate=Mock(return_value={'moves': 'failed claude in-place TTL change releases pin'}),
+                        tested_by_dashboard=Mock(return_value={'signin': True, 'moves': False})).items():
                     stack.enter_context(patch.object(upgrade, name, value))
                 handler = signal.signal(signal.SIGTERM, upgrade.terminated)
                 stack.callback(signal.signal, signal.SIGTERM, handler)
@@ -274,10 +276,77 @@ class UpgradeDecisionTests(unittest.TestCase):
                     self.assertEqual(notify.call_args.args[1], 'rolled_back')
                 elif case == 'success':
                     prune.assert_called_once()
+                    # A failed validation leaves only its feature off; the switch still happens.
+                    upgrade.validate.assert_called_once_with('8.1.21', opt / '8.1.21/cli-proxy-api')
+                    self.assertTrue(notify.call_args.args[4].endswith(
+                        'smoke test passed · dashboard moves off until validated '
+                        '(moves check failed claude in-place TTL change releases pin)'))
                 else:
                     self.assertNotIn('rejected', state)
                     notify.assert_not_called()
                     upgrade.restart.assert_not_called()
+
+    def test_validate_records_passes_and_reports_failures(self):
+        signin_pass = '{"gateway": {"version": "8.1.29"}, "idle_pro_to_free": {"passed": 1, "failed": 0}, "ok": true}'
+        moves_pass = 'PASS codex in-place TTL change releases pin\nPASS claude in-place TTL change releases pin\n'
+        result = lambda code, out: subprocess.CompletedProcess([], code, out, '')
+        for case, existing, outputs, failures, recorded in (
+                ('both pass', None, (result(0, signin_pass), result(0, moves_pass)), {},
+                 {'signin': ['8.1.29'], 'moves': ['8.1.29']}),
+                ('corrupt file, sign-in skipped', '{not json', (result(0, 'SKIP: loopback port 18417 is in use'),
+                 result(0, moves_pass)), {'signin': 'no result (exit 0)'}, {'moves': ['8.1.29']}),
+                ('sign-in check fails', None, (result(1, signin_pass.replace('"failed": 0', '"failed": 2')),
+                 result(0, moves_pass)), {'signin': 'failed idle_pro_to_free'}, {'moves': ['8.1.29']}),
+                ('moves check fails', '{"signin": ["8.1.28"]}', (result(0, signin_pass),
+                 result(1, 'PASS codex in-place TTL change releases pin\nFAIL claude in-place TTL change releases pin\n')),
+                 {'moves': 'failed claude in-place TTL change releases pin'}, {'signin': ['8.1.28', '8.1.29']}),
+                ('harness crashes', None, (subprocess.TimeoutExpired('systemd-run', 360), result(0, moves_pass)),
+                 {'signin': 'crashed (TimeoutExpired)'}, {'moves': ['8.1.29']}),
+                ('already recorded', '{"signin": ["8.1.29"], "moves": ["8.1.29"]}', (), {},
+                 {'signin': ['8.1.29'], 'moves': ['8.1.29']})):
+            with self.subTest(case), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                root = Path(directory)
+                path, signin, server = root / 'validated.json', root / 'signin.py', root / 'server.py'
+                signin.write_text("TESTED_GATEWAYS = ('8.1.23',)\n")
+                server.write_text("MOVE_TESTED_GATEWAYS = ('8.1.23',)\n")
+                if existing:
+                    path.write_text(existing)
+                run = Mock(side_effect=outputs)
+                stack.enter_context(patch.object(upgrade, 'run', run))
+                stack.enter_context(patch.dict(upgrade.FEATURES, signin=(
+                    *upgrade.FEATURES['signin'][:1], (signin, 'TESTED_GATEWAYS'), *upgrade.FEATURES['signin'][2:]),
+                    moves=(*upgrade.FEATURES['moves'][:1], (server, 'MOVE_TESTED_GATEWAYS'), *upgrade.FEATURES['moves'][2:])))
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(upgrade.validate('8.1.29', Path('/opt/cliproxyapi/8.1.29/cli-proxy-api'),
+                                                      path=path), failures)
+                self.assertEqual(upgrade.load_validated(path), recorded)
+                self.assertEqual(run.call_count, len(outputs))
+                if outputs:  # the dashboard reads it as cliproxyapi
+                    self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+                for call in run.call_args_list:  # run unprivileged, never from the checkout's own tests
+                    self.assertIn('--property=DynamicUser=yes', call.args)
+                    self.assertIn('--binary', call.args)
+                self.assertEqual(upgrade.tested_by_dashboard('8.1.29', path),
+                                 {f: '8.1.29' in recorded.get(f, []) for f in upgrade.FEATURES})
+                self.assertEqual(upgrade.tested_by_dashboard('8.1.23', path), {'signin': True, 'moves': True})
+
+    def test_validate_command_and_daily_retry_validate_the_running_version(self):
+        for case in ('--validate', 'no newer release'):
+            with self.subTest(case), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                lock = Path(directory) / 'lock'
+                validate = Mock(return_value={})
+                for name, value in dict(LOCK=lock, validate=validate, running_version=Mock(return_value='8.1.29'),
+                                        load_state=Mock(return_value={}), read_dropins=Mock(return_value={}),
+                                        base_selector=Mock(return_value=None), fetch=Mock(return_value=b'[]'),
+                                        current_version=Mock(return_value='8.1.29')).items():
+                    stack.enter_context(patch.object(upgrade, name, value))
+                stack.enter_context(patch.object(upgrade.os, 'geteuid', return_value=0))
+                stack.enter_context(patch.object(upgrade.signal, 'signal'))
+                stack.enter_context(patch('sys.argv', ['upgrade-gateway.py'] + (
+                    ['--validate'] if case.startswith('--validate') else [])))
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(upgrade.main(), 0)
+                validate.assert_called_once_with('8.1.29', upgrade.OPT / '8.1.29/cli-proxy-api')
 
     def test_watcher_configures_desktop_socket(self):
         user = SimpleNamespace(pw_name='operator', pw_uid=1234, pw_gid=1234, pw_dir='/home/operator')
