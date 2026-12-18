@@ -486,6 +486,17 @@ class MoveProtocolTests(MoveFixture):
                 self.gateway_version = version
                 self.assertEqual(self.move()['outcome'], 'moved')
 
+    def test_recorded_validation_enables_moves(self):
+        self.gateway_version = '9.9.9'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'validated-gateways.json'
+            for content, outcome in (('{"moves": ["9.9.9"]}', 'moved'), (None, 'not_moved')):
+                with self.subTest(content=content), patch.object(dashboard.account_add, 'VALIDATED', path):
+                    path.unlink(missing_ok=True)
+                    if content is not None:
+                        path.write_text(content)
+                    self.assertEqual(self.move()['outcome'], outcome)
+
     def test_unavailable_when_runtime_directory_or_helper_is_missing(self):
         self.assertTrue(dashboard.move_available())
         self.helper_path.unlink()

@@ -278,30 +278,7 @@ class Lab:
                            len(attempts) == 1 and attempts[0]['account'].startswith('codex')
                            and attempts[0]['body']['model'] == 'gpt-6.3-astra'
                            and attempts[0]['body']['reasoning']['effort'] == effort)
-        for provider in ('codex', 'claude'):
-            session = str(uuid.uuid4())
-            first = self.call(provider, session)[0]['account']
-            offset = len((self.root / 'gateway.log').read_text())
-            second = self.call(provider, session)[0]['account']
-            logs = (self.root / 'gateway.log').read_text()[offset:]
-            self.check(provider + ' affinity cache hit before TTL change', first == second and 'cache hit' in logs)
-            raw = self.config.read_bytes()
-            old = yaml.safe_load(raw)['routing']['session-affinity-ttl']
-            new = '1h0m1s' if old != '1h0m1s' else '1h0m0s'
-            inode = self.config.stat().st_ino
-            with self.config.open('r+b') as stream:
-                stream.write(gateway_config.validated_edit(raw, {'session-affinity-ttl': new}))
-                stream.truncate()
-                stream.flush()
-                os.fsync(stream.fileno())
-            wait_for(lambda: self.management('/config')['routing']['session-affinity-ttl'] == new)
-            time.sleep(.3)
-            offset = len((self.root / 'gateway.log').read_text())
-            self.call(provider, session)
-            logs = (self.root / 'gateway.log').read_text()[offset:]
-            self.check(provider + ' in-place TTL change releases pin',
-                       self.config.stat().st_ino == inode and 'cache miss, new binding' in logs,
-                       previous_ttl=old, new_ttl=new)
+        self.pin_release()
         for provider in ('codex', 'claude'):
             for status in (429, 503):
                 session = str(uuid.uuid4())
@@ -344,6 +321,33 @@ class Lab:
                                                      'removed key', 'unrecognized configuration')))
         self.evidence['refused_external_hosts'] = sorted(set(self.mock.refused))
         self.check_no_kv()
+
+    def pin_release(self):
+        """The move gate: an in-place TTL change makes the next request on a pinned session rebind."""
+        for provider in ('codex', 'claude'):
+            session = str(uuid.uuid4())
+            first = self.call(provider, session)[0]['account']
+            offset = len((self.root / 'gateway.log').read_text())
+            second = self.call(provider, session)[0]['account']
+            logs = (self.root / 'gateway.log').read_text()[offset:]
+            self.check(provider + ' affinity cache hit before TTL change', first == second and 'cache hit' in logs)
+            raw = self.config.read_bytes()
+            old = yaml.safe_load(raw)['routing']['session-affinity-ttl']
+            new = '1h0m1s' if old != '1h0m1s' else '1h0m0s'
+            inode = self.config.stat().st_ino
+            with self.config.open('r+b') as stream:
+                stream.write(gateway_config.validated_edit(raw, {'session-affinity-ttl': new}))
+                stream.truncate()
+                stream.flush()
+                os.fsync(stream.fileno())
+            wait_for(lambda: self.management('/config')['routing']['session-affinity-ttl'] == new)
+            time.sleep(.3)
+            offset = len((self.root / 'gateway.log').read_text())
+            self.call(provider, session)
+            logs = (self.root / 'gateway.log').read_text()[offset:]
+            self.check(provider + ' in-place TTL change releases pin',
+                       self.config.stat().st_ino == inode and 'cache miss, new binding' in logs,
+                       previous_ttl=old, new_ttl=new)
 
     def check_no_kv(self):
         files = [p for p in (self.root / 'auth').rglob('*') if p.is_file()]
@@ -489,13 +493,14 @@ def main():
     parser.add_argument('--scratch', type=Path,
                         default=Path('~/.cache/agent-scratch/personal-codex-router').expanduser())
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--moves-only', action='store_true', help='Run only the TTL pin-release (move) gate')
     args = parser.parse_args()
     args.scratch.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='gateway-upgrade-', dir=args.scratch) as directory:
         lab = Lab(Path(directory), args.binary.resolve())
         try:
             lab.start()
-            lab.run()
+            lab.pin_release() if args.moves_only else lab.run()
         finally:
             lab.close()
             if (lab.root / 'gateway.log').exists():

@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import hashlib
 import json
+from pathlib import Path
 import re
 import secrets
 import time
@@ -12,6 +13,8 @@ from urllib.error import HTTPError
 from request_deadline import RequestDeadline
 
 TESTED_GATEWAYS = frozenset({'8.0.47', '8.0.79'})
+# Versions scripts/upgrade-gateway.py validated automatically, per feature ('signin', 'moves').
+VALIDATED = Path('/var/lib/personal-codex-router/validated-gateways.json')
 # Exact origins from CLIProxyAPI v8.0.47 internal/auth provider implementations.
 FLOWS = {
     'claude': ('browser', 'claude.ai', 54545, '/callback'),
@@ -44,6 +47,15 @@ def confirmation_text(record, *, key_suffix=None, custom_name=None):
         return custom_name.strip() if isinstance(custom_name, str) and custom_name.strip() else key_suffix
     provider = record.get('provider') or record.get('type') or ''
     return NAMES.get(provider, provider)
+
+
+def validated_gateways(feature):
+    """Recorded versions for a feature; empty when the file is missing or corrupt."""
+    try:
+        versions = json.loads(VALIDATED.read_text()).get(feature)
+    except (OSError, ValueError, AttributeError):
+        return frozenset()
+    return frozenset(v for v in versions if isinstance(v, str)) if isinstance(versions, list) else frozenset()
 
 
 def gateway_compat(version):
