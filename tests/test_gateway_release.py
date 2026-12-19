@@ -1,10 +1,13 @@
 import contextlib
 import datetime as dt
+from http.client import IncompleteRead
 import importlib.util
 import io
 import json
 from pathlib import Path
 import tempfile
+import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -75,17 +78,85 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(json.loads(self.path.read_text())['latest_version'], '8.0.48')
 
     def test_timeout_invalid_payload_and_http_errors_preserve_previous_observation(self):
-        for error in (TimeoutError('PRIVATE'), URLError('PRIVATE'), HTTPError(release.API, 500, 'PRIVATE', {}, None)):
+        for error, calls, reason in (
+                (TimeoutError('PRIVATE'), 3, 'TimeoutError'), (URLError('PRIVATE'), 3, 'URLError'),
+                (URLError(ConnectionResetError('PRIVATE')), 3, 'ConnectionResetError'),
+                (IncompleteRead(b'PRIVATE'), 3, 'IncompleteRead'),
+                (HTTPError(release.API, 500, 'PRIVATE', {}, None), 1, None)):
             self.seed()
-            with patch.object(release, 'urlopen', side_effect=error):
+            with patch.object(release, 'urlopen', side_effect=error) as fetch, \
+                    patch.object(release.time, 'sleep') as sleep:
                 self.assertFalse(release.check(self.path, now=self.now))
-            self.assertEqual(json.loads(self.path.read_text())['latest_version'], '8.0.48')
+            self.assertEqual(fetch.call_count, calls)
+            self.assertEqual(sleep.call_args_list, [unittest.mock.call(10)] * (calls - 1))
+            state = json.loads(self.path.read_text())
+            self.assertEqual((state['latest_version'], state['checked_at']), ('8.0.48', 'previous'))
+            self.assertEqual(state.get('reason'), reason)
             self.assertNotIn('PRIVATE', self.path.read_text())
         for payload in ({}, [], [dict(tag_name='v9.0.0', draft=False, prerelease=True)]):
             self.seed()
-            with patch.object(release, 'urlopen', return_value=self.response(payload)):
+            with patch.object(release, 'urlopen', return_value=self.response(payload)) as fetch:
                 self.assertFalse(release.check(self.path, now=self.now))
+            self.assertEqual(fetch.call_count, 1)
             self.assertEqual(json.loads(self.path.read_text())['latest_version'], '8.0.48')
+
+    def test_a_connection_dropped_after_resume_is_retried_and_its_class_logged(self):
+        self.seed()
+        payload = [dict(tag_name='v8.0.49', draft=False, prerelease=False)]
+        with patch.object(release, 'urlopen', side_effect=[ConnectionResetError('PRIVATE'), self.response(payload)]) \
+                as fetch, patch.object(release.time, 'sleep') as sleep:
+            self.assertTrue(release.check(self.path, now=self.now))
+        self.assertEqual((fetch.call_count, sleep.call_count), (2, 1))
+        state = json.loads(self.path.read_text())
+        self.assertEqual((state['status'], state['latest_version']), ('ok', '8.0.49'))
+        self.assertNotIn('reason', state)
+        self.seed()
+        output = io.StringIO()
+        with patch.object(release, 'wait_for_network'), \
+                patch.object(release, 'urlopen', side_effect=URLError(ConnectionResetError('PRIVATE'))), \
+                patch.object(release.time, 'sleep'), \
+                patch('sys.argv', ['check-gateway-release.py', '--state', str(self.path)]), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(release.main(), 1)
+        self.assertEqual(output.getvalue(), 'Gateway release check unavailable (ConnectionResetError); '
+                                            'previous observation retained.\n')
+
+    def test_waits_for_a_real_connection_within_one_deadline_after_resume(self):
+        clock = [0.0]
+        def sleep(seconds):
+            clock[0] += seconds
+        def offline(*args, **kwargs):
+            clock[0] += 5  # Each failed probe spends its whole timeout.
+            raise OSError('offline')
+        connection = Mock()
+        probes = Mock(side_effect=[OSError('offline'), OSError('offline'), connection])
+        with patch.object(release.socket, 'create_connection', probes), \
+                patch.object(release.time, 'sleep', side_effect=sleep), \
+                patch.object(release.time, 'monotonic', side_effect=lambda: clock[0]):
+            release.wait_for_network()
+        self.assertEqual(probes.call_args, unittest.mock.call(('api.github.com', 443), timeout=5))
+        connection.close.assert_called_once()
+        self.assertEqual(clock[0], 30)
+        clock[0] = 0.0
+        with patch.object(release.socket, 'create_connection', side_effect=offline), \
+                patch.object(release.time, 'sleep', side_effect=sleep), \
+                patch.object(release.time, 'monotonic', side_effect=lambda: clock[0]):
+            release.wait_for_network()
+        self.assertEqual(clock[0], 180)
+
+    def test_a_stalled_lookup_cannot_outlast_the_deadline(self):
+        # DNS ignores socket timeouts; the service must still record the failure before systemd's limit.
+        stalled = threading.Event()
+        hang = lambda *args, **kwargs: stalled.wait(5)
+        try:
+            started = time.monotonic()
+            with patch.object(release.socket, 'create_connection', side_effect=hang):
+                release.wait_for_network(limit=0.2, delay=0.05)
+            with patch.object(release, 'urlopen', side_effect=hang), self.assertRaises(TimeoutError):
+                release.fetch({}, delay=0.05, budget=0.2)
+            self.assertLess(time.monotonic() - started, 2)
+        finally:
+            stalled.set()
 
     def test_one_normal_notice_per_version_survives_failure_outage_restart_and_upgrade(self):
         self.seed()
