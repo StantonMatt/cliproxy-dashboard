@@ -136,7 +136,7 @@ def check(path=STATE, *, now=None):
 
 
 def wait_for_network(limit=180, delay=15):
-    # A weekly timer that catches up after suspend can fire before Wi-Fi reconnects.
+    # The daily upgrade timer can fire right after a resume, before Wi-Fi reconnects.
     # Cached DNS can answer while offline, so probe a real connection, within one deadline.
     deadline = time.monotonic() + limit
     while True:

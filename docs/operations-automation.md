@@ -120,7 +120,9 @@ prereleases and non-release tags. If no stable release is present, it records a
 failed attempt and preserves the previous observation. ETags avoid refetching
 unchanged metadata. HTTP 403/429 records rate limiting and honors numeric
 `Retry-After` and `X-RateLimit-Reset` headers with a bounded backoff; no immediate
-retry loop runs. A network-level failure (DNS, connect, TLS, timeout or dropped
+retry loop runs. Before the request, the checker waits up to three minutes for a
+real connection to `api.github.com:443`, probing every 15 seconds; the upgrade
+that follows waits with it. A network-level failure (DNS, connect, TLS, timeout or dropped
 connection), common while Wi-Fi or a VPN reconnects after resume, is retried twice,
 10 seconds apart; HTTP answers are never retried. Timeouts, malformed responses and other failures retain the
 last successful version and timestamp, with a separate attempt/error status.
