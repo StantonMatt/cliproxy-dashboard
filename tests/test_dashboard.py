@@ -628,6 +628,7 @@ class DashboardTests(unittest.TestCase):
                     tempfile.TemporaryDirectory(dir=Path(__file__).parent) as directory:
                 root = Path(directory)
                 rows = [{'type':'codex', 'email':email, 'auth_index':str(i),
+                         'id_token': {'chatgpt_account_id': f'workspace-{i}'},
                          'name':f'acct-{i+1}.json', 'priority':100 if email == preferred else 0}
                         for i, email in enumerate(CODEX_PAIR)]
                 writes, inputs = [], []
@@ -650,6 +651,7 @@ class DashboardTests(unittest.TestCase):
                 state.data = {'online':True, 'checked_at':policy.stamp(now),
                               'inventory':app.providers.inventory_view(rows), 'accounts':[
                     {'id':str(i), 'label':email, 'email':email,
+                     'access_identity': app.account_access.identity(rows[i]),
                      'active':True if email == first else active, 'disabled':False, 'access_state':'enabled',
                      'auth_state':'authenticated', 'quota_error':None,
                      'quota_checked_at':policy.stamp(now),

@@ -3,13 +3,17 @@
 import argparse
 import datetime as dt
 import fcntl
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 # Newest first; 30 releases (~0.8 MB with notes) always include the latest stable one and stay under the size cap.
@@ -28,6 +32,54 @@ def load(path):
         return value if isinstance(value, dict) else {}
     except (OSError, ValueError):
         return {}
+
+
+def failure(error):
+    """Name a failure by its exception class only: a message could echo the response."""
+    cause = error.reason if isinstance(error, URLError) and isinstance(error.reason, BaseException) else error
+    return type(cause).__name__
+
+
+def bounded(function, seconds):
+    """Give up on a network call at a deadline; socket timeouts don't cover DNS lookups."""
+    done, result = threading.Event(), {}
+
+    def run():
+        try:
+            result['value'] = function()
+        except BaseException as error:
+            result['error'] = error
+        done.set()
+
+    threading.Thread(target=run, daemon=True).start()
+    if not done.wait(seconds):
+        raise TimeoutError
+    if 'error' in result:
+        raise result['error']
+    return result['value']
+
+
+def fetch(headers, attempts=3, delay=10, budget=90):
+    """Retry a dropped connection, never an HTTP answer.
+
+    Right after resume a Wi-Fi or VPN handover can still drop the connection that the
+    network probe just opened; a few seconds later the same request succeeds. The
+    budget plus the network wait stays inside the service's 300-second limit.
+    """
+    def read():
+        with urlopen(Request(API, headers=headers), timeout=10) as response:
+            return response.read(2_000_001), response.headers.get('ETag')
+
+    deadline = time.monotonic() + budget
+    for attempt in range(1, attempts + 1):
+        try:
+            return bounded(read, deadline - time.monotonic())
+        except HTTPError:
+            raise
+        except (OSError, HTTPException):
+            if attempt == attempts or time.monotonic() + delay >= deadline:
+                raise
+            time.sleep(delay)
 
 
 def save(path, value):
@@ -67,24 +119,23 @@ def check(path=STATE, *, now=None):
         if isinstance(state.get('etag'), str):
             headers['If-None-Match'] = state['etag']
         try:
-            with urlopen(Request(API, headers=headers), timeout=10) as response:
-                payload = response.read(2_000_001)
-                if len(payload) > 2_000_000:
-                    raise ValueError('Release response too large')
-                releases = json.loads(payload)
-                if not isinstance(releases, list):
-                    raise ValueError('Invalid release response')
-                stable = [row for row in releases if isinstance(row, dict)
-                          and row.get('draft') is False and row.get('prerelease') is False
-                          and version(row.get('tag_name')) is not None]
-                if not stable:
-                    raise ValueError('No stable version found')
-                latest = max(stable, key=lambda row: version(row['tag_name']))['tag_name'].removeprefix('v')
-                state.update(latest_version=latest,
-                             release_url='https://github.com/router-for-me/CLIProxyAPI/releases/tag/v' + latest)
-                state.pop('etag', None)
-                if response.headers.get('ETag'):
-                    state['etag'] = response.headers['ETag']
+            payload, etag = fetch(headers)
+            if len(payload) > 2_000_000:
+                raise ValueError('Release response too large')
+            releases = json.loads(payload)
+            if not isinstance(releases, list):
+                raise ValueError('Invalid release response')
+            stable = [row for row in releases if isinstance(row, dict)
+                      and row.get('draft') is False and row.get('prerelease') is False
+                      and version(row.get('tag_name')) is not None]
+            if not stable:
+                raise ValueError('No stable version found')
+            latest = max(stable, key=lambda row: version(row['tag_name']))['tag_name'].removeprefix('v')
+            state.update(latest_version=latest,
+                         release_url='https://github.com/router-for-me/CLIProxyAPI/releases/tag/v' + latest)
+            state.pop('etag', None)
+            if etag:
+                state['etag'] = etag
             state.update(status='ok', checked_at=state['attempted_at'])
         except HTTPError as error:
             if error.code == 304 and version(state.get('latest_version')) is not None:
@@ -103,10 +154,23 @@ def check(path=STATE, *, now=None):
                         except (ValueError, TypeError):
                             pass
                     state['retry_after'] = min(now + 7 * 86400, max(delays))
-        except (OSError, URLError, ValueError, TypeError):
-            state.update(status='error', error='unavailable')
+        except (OSError, HTTPException, ValueError, TypeError) as error:
+            state.update(status='error', error='unavailable', reason=failure(error))
         save(path, state)
         return state['status'] == 'ok'
+
+
+def wait_for_network(limit=180, delay=15):
+    # The daily upgrade timer can fire right after a resume, before Wi-Fi reconnects.
+    # Cached DNS can answer while offline, so probe a real connection, within one deadline.
+    deadline = time.monotonic() + limit
+    host = urlsplit(API).hostname
+    while (remaining := deadline - time.monotonic()) > 0:
+        try:
+            bounded(lambda: socket.create_connection((host, 443), timeout=5).close(), remaining)
+            return
+        except OSError:
+            time.sleep(min(delay, max(0, deadline - time.monotonic())))
 
 
 def main():
@@ -114,11 +178,15 @@ def main():
     parser.add_argument('--state', type=Path, default=STATE)
     args = parser.parse_args()
     os.umask(0o077)
+    wait_for_network()
     try:
         ok = check(args.state)
-    except (OSError, ValueError):
-        ok = False
-    print('Gateway release check completed.' if ok else 'Gateway release check unavailable; previous observation retained.')
+        state = {} if ok else load(args.state)
+        detail = state.get('reason') or state.get('error')
+    except (OSError, ValueError) as error:
+        ok, detail = False, failure(error)
+    print('Gateway release check completed.' if ok else
+          f'Gateway release check unavailable ({detail or "unknown"}); previous observation retained.')
     return 0 if ok else 1
 
 
