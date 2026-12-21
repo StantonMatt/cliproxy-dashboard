@@ -138,6 +138,41 @@ class OverlayTests(unittest.TestCase):
                                  [{'slug': slug, 'priority': 9}])
                 self.assertEqual(added, [slug] if channels or client_added else [])
 
+    def test_claude_overlay_cases(self):
+        def listed(*ids):  # Anthropic's order: newest first
+            return [{'id': slug, 'line': slug.split('-')[1], 'display_name': slug.upper()} for slug in ids]
+        cases = [
+            # name, upstream ids, listed ids, added, template
+            ('new model copies the newest older one of its line', ('claude-opus-5', 'claude-opus-5-5'),
+             ('claude-opus-5-6', 'claude-sonnet-5-5', 'claude-opus-5-5', 'claude-opus-5'), ['claude-opus-5-6'],
+             'claude-opus-5-5'),
+            ('upstream already has it', ('claude-opus-5-6', 'claude-opus-5-5'),
+             ('claude-opus-5-6', 'claude-opus-5-5'), [], None),
+            ('no sibling of its line is skipped', ('claude-sonnet-5-5',),
+             ('claude-opus-5-6', 'claude-sonnet-5-5'), [], None),
+        ]
+        for name, upstream_ids, listed_ids, expected, template in cases:
+            with self.subTest(name):
+                models = {'claude': [upstream_entry(slug) for slug in upstream_ids]}
+                self.assertEqual(watch.overlay_claude(models, listed(*listed_ids)), expected)
+                ids = [entry['id'] for entry in models['claude']]
+                for slug in expected:
+                    self.assertEqual(ids[ids.index(slug) + 1], template)
+                    self.assertEqual(models['claude'][ids.index(slug)],
+                                     dict(upstream_entry(template), id=slug, display_name=slug.upper()))
+
+    def test_claude_list_falls_back_to_the_last_good_copy(self):
+        good = {'status_code': 200, 'body': json.dumps({'data': [{'id': 'claude-opus-5-6', 'line': 'opus'}]})}
+        files = {'files': [{'type': 'claude', 'auth_index': 'a'}, {'type': 'codex', 'auth_index': 'b'}]}
+        with tempfile.TemporaryDirectory() as state, patch.object(watch, 'STATE', Path(state)):
+            with patch.object(watch, 'management', side_effect=[files, good]) as call:
+                self.assertEqual(watch.fetch_claude_models()[0]['id'], 'claude-opus-5-6')
+            self.assertEqual(call.call_args.args[1]['auth_index'], 'a')
+            with patch.object(watch, 'management', side_effect=[files, {'status_code': 401, 'body': '{}'}]):
+                self.assertEqual(watch.fetch_claude_models()[0]['id'], 'claude-opus-5-6')
+            with patch.object(watch, 'management', side_effect=OSError('gateway down')):
+                self.assertEqual(watch.fetch_claude_models()[0]['id'], 'claude-opus-5-6')
+
     def test_gateway_rejection_or_wrong_source_is_a_failure(self):
         good = {'source': str(watch.CATALOG / 'models.json'), 'refreshed': True}
         codex = {'source': str(watch.CATALOG / 'codex_client_models.json'), 'refreshed': True}

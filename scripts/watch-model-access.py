@@ -495,6 +495,53 @@ def overlay_catalogs(models, client, account_models):
     return models, client, sorted(added)
 
 
+def fetch_claude_models():
+    """Anthropic's model list (newest first) from the first enabled Claude account; the last good list on failure."""
+    cached = STATE / 'claude-models.json'
+    try:
+        files = [file for file in management('/auth-files').get('files', [])
+                 if file.get('type') == 'claude' and not file.get('disabled')]
+    except Exception:
+        files = []
+    for file in files:
+        try:
+            response = management('/api-call', {
+                'auth_index': file['auth_index'], 'method': 'GET',
+                'url': 'https://api.anthropic.com/v1/models?limit=100',
+                'header': {'Authorization': 'Bearer $TOKEN$', 'anthropic-version': '2023-06-01',
+                           'anthropic-beta': 'oauth-2025-04-20', 'Accept': 'application/json',
+                           'Connection': 'close'}})
+            body = response.get('body') or {}
+            data = (json.loads(body) if isinstance(body, str) else body).get('data')
+        except Exception:
+            continue
+        if (response.get('status_code') == 200 and isinstance(data, list) and data
+                and all(isinstance(model, dict) and isinstance(model.get('id'), str) for model in data)):
+            atomic_json(cached, data)
+            return data
+    return read_json(cached, [])
+
+
+def overlay_claude(models, listed):
+    """Add listed Claude models the upstream catalog lacks, each a copy of the newest older model
+    of its line (claude-opus-5-5 for claude-opus-5-6); upstream entries always win."""
+    entries = models.get('claude') or []
+    known = {entry.get('id'): entry for entry in entries}
+    added = []
+    for index, model in enumerate(listed):
+        if model['id'] in known or not model.get('line'):
+            continue
+        template = next((known[older['id']] for older in listed[index + 1:]
+                         if older.get('line') == model['line'] and older['id'] in known), None)
+        if template:
+            entry = dict(copy.deepcopy(template), id=model['id'],
+                         display_name=model.get('display_name') or model['id'])
+            entries.insert(entries.index(template), entry)
+            known[model['id']] = entry
+            added.append(model['id'])
+    return added
+
+
 def valid_upstream(name, data):
     if not isinstance(data, dict):
         return False
@@ -554,6 +601,7 @@ def refresh_overlay(available, previous):
     models, models_etag = fetch_upstream('models.json', etags)
     client, client_etag = fetch_upstream('codex_client_models.json', etags)
     models, client, added = overlay_catalogs(models, client, available)
+    added += overlay_claude(models, fetch_claude_models())
     digest = hashlib.sha256()
     for name, data in (('models.json', models), ('codex_client_models.json', client)):
         atomic_json(CATALOG / name, data)
