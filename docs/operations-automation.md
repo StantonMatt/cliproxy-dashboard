@@ -189,7 +189,7 @@ unavailable, the failure remains in the log and user journal. A hard systemd
 timeout or process termination can precede helper notification; inspect the
 failed user unit/journal in that case.
 
-## New Codex models
+## New Codex and Claude models
 
 `personal-codex-router-model-access.timer` (root, every five minutes) runs
 `watch-model-access.py`. The full installer ships both, creates the catalog
@@ -208,6 +208,12 @@ In `models.json` such a slug is a copy of its newest same-family sibling (else
 the channel's top model) in each Codex channel its `available_in_plans` maps to,
 with the account's name, description, context window, reasoning levels and
 input modalities. In `codex_client_models.json` it is the account's own entry.
+Claude models come from Anthropic's own list, read through the first enabled
+Claude account that answers; if none does, the last good list is reused. A
+listed model that upstream's `claude` channel lacks is added to `models.json` as
+a copy of the newest older model of the same line (Opus 5.6 from Opus 5.5); one
+with no older model of its line is skipped until upstream adds it. The watcher
+stops before this step unless an enabled Codex account returns a model list.
 Upstream entries always win. `status.json`'s `catalog_overlay` lists the slugs
 added.
 
@@ -229,7 +235,7 @@ refresh report; 8.0.43 returns 404, 8.0.47, 8.0.79 and 8.1.12 accept the
 overlay). When either file changes, the watcher calls
 `POST /v8/management/routing/model-definitions/refresh` and fails unless both
 sources report the overlay path, refreshed, with no error. The gateway keeps its
-last valid catalog on a rejection; no restart is involved. A model the router
+last valid catalog on a rejection; no restart is involved. A Codex model the router
 still lacks afterwards stays in `router_pending` and sends the
 "router support is still pending" notification.
 
