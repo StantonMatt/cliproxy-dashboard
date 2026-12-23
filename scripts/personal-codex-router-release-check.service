@@ -11,7 +11,8 @@ ExecStart=/usr/bin/python3 /opt/personal-codex-router/check-gateway-release.py
 StateDirectory=personal-codex-router
 StateDirectoryMode=0700
 UMask=0077
-TimeoutStartSec=300
+# Up to 65 minutes of that is waiting for GitHub's anonymous quota to reset.
+TimeoutStartSec=75min
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

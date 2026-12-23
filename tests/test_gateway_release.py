@@ -70,6 +70,25 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(state['error'], 'rate_limited')
             self.assertNotIn('PRIVATE', self.path.read_text())
 
+    def test_a_rate_limited_run_waits_for_the_reset_and_retries_once(self):
+        limited = lambda reset: HTTPError(release.API, 403, 'PRIVATE', {'X-RateLimit-Reset': str(self.now + reset)}, None)
+        payload = [dict(tag_name='v8.0.49', draft=False, prerelease=False)]
+        for case, answers, code, slept, calls in (
+                ('reset', [limited(1800), self.response(payload)], 0, 1805, 2),
+                ('still limited', [limited(1800), limited(5400)], 1, 1805, 2),
+                ('reset too far away', [limited(7200)], 1, 0, 1)):
+            with self.subTest(case):
+                self.seed()
+                clock = [self.now]
+                with patch.object(release, 'wait_for_network'), \
+                        patch.object(release, 'urlopen', side_effect=answers) as fetch, \
+                        patch.object(release.time, 'time', side_effect=lambda: clock[0]), \
+                        patch.object(release.time, 'sleep', side_effect=lambda s: clock.__setitem__(0, clock[0] + s)), \
+                        patch('sys.argv', ['check-gateway-release.py', '--state', str(self.path)]), \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(release.main(), code)
+                self.assertEqual((clock[0] - self.now, fetch.call_count), (slept, calls))
+
     def test_etag_not_modified_refreshes_observation(self):
         self.seed()
         with patch.object(release, 'urlopen', side_effect=HTTPError(release.API, 304, '', {}, None)) as fetch:

@@ -14,7 +14,8 @@ desktop was off waits for the next 09:00 rather than switching at boot, possibly
 
 1. Starts `personal-codex-router-release-check.service` first, which refreshes the
    dashboard's "Gateway X is available" notice. That check has no timer of its own any more,
-   so the two can't race.
+   so the two can't race. If GitHub's anonymous rate limit is used up, it waits for the
+   reset, so the upgrade can start up to about an hour late.
 2. Reads the current version from the active `zz-gateway-<version>.conf` drop-in, falling
    back to the base unit's `ExecStart` on fresh installs, and checks the live process's binary.
 3. Picks the newest stable GitHub release that is newer than that, at least 12 hours old

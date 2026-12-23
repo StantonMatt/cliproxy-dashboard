@@ -19,6 +19,7 @@ from urllib.request import Request, urlopen
 # Newest first; 30 releases (~0.8 MB with notes) always include the latest stable one and stay under the size cap.
 API = 'https://api.github.com/repos/router-for-me/CLIProxyAPI/releases?per_page=30'
 STATE = Path('/var/lib/personal-codex-router/gateway-release.json')
+RATE_LIMIT_WAIT = 3900  # GitHub's hourly window plus clock skew; the service allows 75 minutes
 
 
 def version(value):
@@ -64,7 +65,7 @@ def fetch(headers, attempts=3, delay=10, budget=90):
 
     Right after resume a Wi-Fi or VPN handover can still drop the connection that the
     network probe just opened; a few seconds later the same request succeeds. The
-    budget plus the network wait stays inside the service's 300-second limit.
+    budget keeps both fetches, plus the waits, inside the service's 75-minute limit.
     """
     def read():
         with urlopen(Request(API, headers=headers), timeout=10) as response:
@@ -144,16 +145,16 @@ def check(path=STATE, *, now=None):
                 limited = error.code in (403, 429)
                 state.update(status='error', error='rate_limited' if limited else 'http_error')
                 if limited:
-                    # Honor both GitHub's primary quota reset and Retry-After;
-                    # bound untrusted headers and avoid an immediate retry loop.
-                    delays = [now + 3600]
+                    # Honor both GitHub's primary quota reset and Retry-After, or wait
+                    # an hour without them; bound untrusted headers.
+                    delays = []
                     for name, relative in (('Retry-After', True), ('X-RateLimit-Reset', False)):
                         try:
                             value = int(error.headers.get(name, ''))
                             delays.append(now + value if relative else value)
                         except (ValueError, TypeError):
                             pass
-                    state['retry_after'] = min(now + 7 * 86400, max(delays))
+                    state['retry_after'] = min(now + 7 * 86400, max(delays, default=now + 3600))
         except (OSError, HTTPException, ValueError, TypeError) as error:
             state.update(status='error', error='unavailable', reason=failure(error))
         save(path, state)
@@ -182,6 +183,14 @@ def main():
     try:
         ok = check(args.state)
         state = {} if ok else load(args.state)
+        # Anonymous GitHub quota is shared by everything on this IP and resets within the hour.
+        # The upgrade waits for this check, so waiting here gives both a fresh quota.
+        wait = max(0, state.get('retry_after', 0) - time.time() + 5)
+        if state.get('error') == 'rate_limited' and wait <= RATE_LIMIT_WAIT:
+            print(f'GitHub rate limit reached; retrying in {wait:.0f} s.', flush=True)
+            time.sleep(wait)
+            ok = check(args.state)
+            state = {} if ok else load(args.state)
         detail = state.get('reason') or state.get('error')
     except (OSError, ValueError) as error:
         ok, detail = False, failure(error)

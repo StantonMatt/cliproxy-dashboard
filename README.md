@@ -227,7 +227,7 @@ Claude usage reads existing `~/.claude/.credentials.json`; the optional second w
 
 Existing deployment without `site.json`: **do not copy the empty example over it**. The first full install imports devices/DNS from `previews.json`, Claude B email/plan from its installed user unit, and the invoking/checkout user. It saves these to `site.json` and retains preview registrations and friendly aliases. Run this full migration before scoped installs. The remaining notes describe the original deployment, not new-machine defaults.
 
-Shared dashboard: **[https://router.tailnet-example.ts.net:8409/](https://router.tailnet-example.ts.net:8409/)** over Tailscale. MagicDNS is enabled. The TLS proxy uses the full Tailscale name; old HTTP bookmarks redirect to it. For preview TLS upgrades, use `python3 scripts/install-operations.py --preview-only`, then `sudo -n python3 scripts/install-operations.py --preview-only --apply`; see [certificate renewal and rollback](docs/private-previews.md). The existing computer-only address `http://router.localhost/` retains full management controls through loopback/SSH.
+Shared dashboard: **[https://router.tailnet-example.ts.net:8409/](https://router.tailnet-example.ts.net:8409/)** over Tailscale. MagicDNS is enabled. The TLS proxy uses the full Tailscale name; old HTTP bookmarks redirect to it. For preview TLS upgrades, use `python3 scripts/install-operations.py --preview-only`, then `sudo -n python3 scripts/install-operations.py --preview-only --apply`; see [certificate renewal and rollback](docs/private-previews.md). The existing computer-only address (`http://localhost/` on Linux, `http://router.localhost/` on the Mac) retains full management controls through loopback/SSH.
 
 September 24 operations: [daily backups and recovery](docs/backups-and-recovery.md), [compact health and account notifications](docs/health-and-notifications.md), and [private phone previews](docs/private-previews.md) run on Linux independently of the Mac. **Shared dashboard: https://router.tailnet-example.ts.net:8409/**. Project previews: **https://router.tailnet-example.ts.net:8400/**. Accepted limitation: backups in `/var/lib/personal-codex-router-backups/` contain credentials on the same disk as the originals, so disk loss or compromise affects both. Linux desktop notifications continue; the dashboard no longer shows notice tiles.
 
@@ -261,7 +261,7 @@ Claude routing retains all five choices, including either Claude email. Split ro
 
 Open **[https://router.tailnet-example.ts.net:8409/](https://router.tailnet-example.ts.net:8409/)** with Tailscale connected and Tailscale DNS enabled. The shared address shows accounts, usage, health and resets, and allows data refresh, routing changes, automatic reset policy changes, reset redemption, Codex account sign-in, and per-account routing switches. It uses the same private device restrictions as the original IP address; raw gateway management routes are not forwarded.
 
-For computer access through loopback/SSH, use **http://router.localhost/**. On the Mac, an automatic SSH tunnel carries the connection privately to the Linux desktop over Tailscale. On Linux, the local address reaches the dashboard directly. This `.localhost` address does not work on the phone because it refers to the device opening it. Advanced gateway management uses the separate Management Center described below.
+For computer access through loopback/SSH, use **http://localhost/** on Linux and **http://router.localhost/** on the Mac. On the Mac, an automatic SSH tunnel carries the connection privately to the Linux desktop over Tailscale. On Linux, Caddy serves the local address straight from the dashboard. These addresses do not work on the phone because they refer to the device opening them. Advanced gateway management uses the separate Management Center described below.
 
 The everyday overview needs no management-key login: access comes through the local/private connection. No management key or upstream OAuth token is sent to the browser. Tailscale and the Linux desktop must be available when using it from the Mac. The Mac tunnel starts at user login and retries after interruptions.
 
@@ -288,7 +288,7 @@ Usage history starts with the collector’s first recorded request on September 
 | --- | --- |
 | Existing model gateway | `cliproxyapi.service`, stock CLIProxyAPI kept current by the [daily upgrade](docs/gateway-auto-upgrade.md), local KV disabled, previous version kept for rollback, `*:8317` behind the host firewall |
 | Overview backend + static site | `personal-codex-router-dashboard.service`, `/opt/personal-codex-router/dashboard`, Linux loopback 8320 |
-| Linux friendly address | `personal-codex-router-url.socket` and `.service`, loopback port 80 |
+| Linux friendly address | `caddy.service` on loopback port 80, shared with other local sites; it replaces the installer's `personal-codex-router-url.socket`, which stays disabled here |
 | Claude gateway routing | Active for both subscriptions; T3 `claudeAgent` on Linux and Mac, Linux shell `claude` via `scripts/claude-gateway.py` ([routing](docs/claude-routing.md), [activation and acceptance](docs/claude-gateway-2026-10-15.md)) |
 | Usage collector | `personal-codex-router-usage.timer`, every 15 seconds |
 | Usage database | `/var/lib/personal-codex-router/usage.sqlite3` |
@@ -337,8 +337,6 @@ Stopping the overview does not change the model gateway or either account’s au
 On Linux:
 
 ```sh
-sudo systemctl disable --now personal-codex-router-url.socket
-sudo systemctl stop personal-codex-router-url.service
 sudo systemctl disable --now personal-codex-router-dashboard.service
 ```
 

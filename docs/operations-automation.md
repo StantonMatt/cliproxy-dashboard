@@ -119,12 +119,13 @@ stable numeric version among the most recent 30 releases, excluding drafts,
 prereleases and non-release tags. If no stable release is present, it records a
 failed attempt and preserves the previous observation. ETags avoid refetching
 unchanged metadata. HTTP 403/429 records rate limiting and honors numeric
-`Retry-After` and `X-RateLimit-Reset` headers with a bounded backoff; no immediate
-retry loop runs. Before the request, the checker waits up to three minutes for a
+`Retry-After` and `X-RateLimit-Reset` headers. The anonymous limit (60 requests an hour) is
+shared by everything on the same public IP, so the run waits for a reset up to 65 minutes
+away and retries once; the upgrade starts after it. Before the request, the checker waits up to three minutes for a
 real connection to `api.github.com:443`, waiting 15 seconds between probes; the upgrade
 that follows waits with it. A network-level failure (DNS, connect, TLS, timeout or dropped
 connection), common while Wi-Fi or a VPN reconnects after resume, is retried twice,
-10 seconds apart; HTTP answers are never retried. Timeouts, malformed responses and other failures retain the
+10 seconds apart; other HTTP errors are never retried. Timeouts, malformed responses and other failures retain the
 last successful version and timestamp, with a separate attempt/error status.
 
 Atomic, fsynced state is stored at
