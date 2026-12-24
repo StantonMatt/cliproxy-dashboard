@@ -24,7 +24,7 @@ On the Mac, open Settings → Connections, find the connected `user-desktop` SSH
 
 ## What is installed
 
-- Gateway: stock CLIProxyAPI 8.1.23 with nested-v8 configuration ([config migration](gateway-config-v8-migration.md)), live since 2026-12-12 from `/opt/cliproxyapi/8.1.23` (`zz-gateway-8.1.23.conf`), with local KV disabled so session/date-pin/replay state stays in memory. 8.1.21 is parked as `zz-gateway-8.1.21.conf.rollback-8.1.23`; the [automatic upgrader](gateway-auto-upgrade.md) manages later versions and rollback.
+- Gateway: stock CLIProxyAPI with nested-v8 configuration ([config migration](gateway-config-v8-migration.md)), kept current by the [automatic upgrader](gateway-auto-upgrade.md) and run from `/opt/cliproxyapi/<version>` (`zz-gateway-<version>.conf`), with local KV disabled so session/date-pin/replay state stays in memory. The previous version is parked as `zz-gateway-<old>.conf.rollback-<new>` for rollback.
 - Official Management Center: pinned v1.24.2 at `/etc/cliproxyapi/static/management.html`, SHA-256 checked against the upstream release asset. Automatic panel updates are disabled so changes can be validated deliberately.
 - Management: enabled with a separate bcrypt-hashed key and `allow-remote: false`.
 - Network: empty `server.host` gives a `*:8317` listener. The nftables `tailscale_host_guard` admits loopback and the Mac over Tailscale only; management still rejects remote requests. Mac inference connects directly to `http://100.64.0.10:8317`; management and the computer-only dashboard use SSH forwards.
@@ -34,7 +34,7 @@ On the Mac, open Settings → Connections, find the connected `user-desktop` SSH
 - Usage: collection enabled. `personal-codex-router-usage.timer` runs an independent collector every 15 seconds; the timer is enabled at boot.
 - Usage database: `/var/lib/personal-codex-router/usage.sqlite3`, private to the gateway service account. The collector saves account indices, models, timestamps, latency, failure flags, and token counts. It does not save prompts, responses, API keys, or OAuth tokens.
 
-The service's existing filesystem restrictions remain in force: `/etc/cliproxyapi` is read-only to the gateway process. Make configuration changes through the project scripts or SSH; the dashboard's config-save controls may fail under this intentional restriction.
+`/etc/cliproxyapi` is read-only to the gateway process except `config.yaml`, which management can save (mode 0660, `ReadWritePaths` in `zz-config-write.conf`). Make other configuration changes through the project scripts or SSH.
 
 ## Model routes
 

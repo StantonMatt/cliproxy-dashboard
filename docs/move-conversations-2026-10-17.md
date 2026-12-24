@@ -359,8 +359,8 @@ Moves are disabled on any gateway version not in `MOVE_TESTED_GATEWAYS`
 (`dashboard/server.py`), 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23 in this checkout,
 or under `moves` in `/var/lib/personal-codex-router/validated-gateways.json`, because on another build the
 TTL readback could report `moved` even if the gateway didn’t release its pins.
-Legacy 8.0.7 is unverified for moves and would disable them. 8.1.23 has been live since
-2026-12-12 (see [upgrades](gateway-auto-upgrade.md)), with 8.1.21 as its rollback target. The
+Legacy 8.0.7 is unverified for moves and would disable them. The
+[daily upgrade](gateway-auto-upgrade.md) keeps the previous version for rollback. The
 list is separate from sign-in’s `TESTED_GATEWAYS` in `dashboard/signin.py`:
 sign-in’s check verifies credential persistence and never touches affinity, so
 adding a version there must not enable moves.

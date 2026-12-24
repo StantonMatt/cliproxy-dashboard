@@ -318,7 +318,7 @@ The original Management Center remains available:
 - Mac: `http://127.0.0.1:18317/management.html#/quota`
 - Linux: `http://127.0.0.1:8317/management.html#/quota`
 
-It uses a separate management key, stored privately at `~/.config/personal-codex-router/management-key` on each host. Its Remember password option is separate from the everyday overview, which does not ask for a key. The existing service filesystem restrictions can block config-save operations in the Management Center; reviewed SSH changes remain the supported way to edit runtime configuration.
+It uses a separate management key, stored privately at `~/.config/personal-codex-router/management-key` on each host. Its Remember password option is separate from the everyday overview, which does not ask for a key. Management can save `/etc/cliproxyapi/config.yaml` (mode 0660, `ReadWritePaths`); reviewed SSH changes remain the supported way to edit other runtime configuration.
 
 The official panel is pinned to v1.24.2 and checked against its release SHA-256. Automatic panel updates remain disabled.
 

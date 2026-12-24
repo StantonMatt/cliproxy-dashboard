@@ -1,6 +1,6 @@
 # Fast-mode policy
 
-CLIProxyAPI 8.1.23 has been live since 2026-12-12 (the plugin and WebSocket harnesses
+The [daily upgrade](gateway-auto-upgrade.md) keeps CLIProxyAPI current (the plugin and WebSocket harnesses
 were last run on 8.1.12; the upgrade smoke test checks plugin loading). The 8.0.79
 [upgrade](gateway-upgrade-8.0.79-2026-11-19.md) passed the installed v0.2.0 plugin
 and WebSocket gates on 8.0.79 and on the 8.0.47 rollback. Keep response steering
