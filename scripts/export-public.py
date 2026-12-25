@@ -37,6 +37,7 @@ REPLACEMENTS = (
     ('00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000003'),
     ('account-a', 'account-a'),
     ('account-b', 'account-b'),
+    ('account-c', 'account-c'),
     ('tailnet-example.ts.net', 'tailnet-example.ts.net'),
     ('100.64.0.10', '100.64.0.10'),
     ('100.64.0.11', '100.64.0.11'),

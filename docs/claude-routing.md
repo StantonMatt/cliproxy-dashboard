@@ -15,7 +15,7 @@ Claude. Splitting the controls allows an independent selection per gateway.
 Splitting preserves both saved selections and gateway priorities. Relinking
 applies the current Codex selection to Claude through `/api/routing-all`, so
 both gateways follow the shared choice. Claude offers round-robin, earliest weekly reset, higher
-remaining weekly quota, and either preferred email. Codex now has only the Pro
+remaining weekly quota, and any preferred email. Codex now has only the Pro
 identity configured; its modes converge to neutral priority without quota data.
 Split routing to prefer Claude B independently. Shared preferred-email requests
 must name an identity configured for both providers. Preferences affect new
@@ -28,7 +28,8 @@ provider before identifying accounts. Claude A is `account-a@example.com` and
 Claude B is `account-b@example.com`. A read-only management GET on October
 15, 2026 confirmed those emails on the two Claude auth records, with corresponding
 `Claude A` / `Claude B` notes, and on the local usage snapshots. Filenames are read
-from the gateway rather than constructed. Missing, extra, duplicate, unknown, or
+from the gateway rather than constructed. The roster is whatever accounts the
+gateway holds, so an added Claude account joins routing. Missing, duplicate or
 conflicting identities hold routing. Existing unexpected manual priorities and
 changed baseline filenames also prevent writes. Writes change only priority and
 require readback confirmation.
