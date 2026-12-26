@@ -1426,6 +1426,29 @@ class RecoveryTests(unittest.TestCase):
             episode=self.cache.entries[('codex', 'a')]['episode'],
             episode_started_at=self.cache.entries[('codex', 'a')]['episode']['started_at'])
 
+    def test_codex_weekly_only_endpoint_reading_recovers(self):
+        weekly = dict(used_percent=0, reset_at=NOW + 500000, limit_window_seconds=604800)
+        for name, limits, recovers in (
+                ('weekly', dict(allowed=True, primary_window=weekly, secondary_window=None), True),
+                ('exhausted', dict(allowed=True, primary_window=dict(weekly, used_percent=100)), False),
+                ('rejected', dict(allowed=False, primary_window=weekly), False),
+                ('five-hour', dict(allowed=True, primary_window=dict(weekly, reset_at=NOW + 6000,
+                                                                     limit_window_seconds=18000)), False)):
+            with self.subTest(name):
+                self.now = NOW
+                cache = usage.UsageCache(clock=lambda: self.now - NOW,
+                    wall_clock=lambda: self.now, jitter=lambda: 0)
+                row = dict(file('codex'), unavailable=True)
+                read = Mock(return_value=dict(status_code=200, body=dict(rate_limit=limits)))
+                reset = Mock(return_value={'status': 'ok'})
+                server.fetch_account(row, call=read, cache=cache)
+                self.assertIsNone(cache.recover(row, {}, reset))
+                self.now += 60
+                server.fetch_account(row, call=read, cache=cache, manual=True)
+                self.assertEqual((cache.recover(row, {}, reset) or {}).get('outcome'),
+                                 'cleared' if recovers else None)
+                self.assertEqual(reset.call_count, int(recovers))
+
     def test_codex_single_window_headers_do_not_relax_cooldown_recovery(self):
         row = dict(file('codex'), unavailable=True)
         read = Mock(return_value=dict(status_code=503))

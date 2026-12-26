@@ -143,7 +143,9 @@ It reserves at most one attempt per observed cooldown episode before calling
 `POST /v0/management/reset-quota` with the auth index through the existing
 loopback `api()` helper. Every reported Claude primary window must have positive,
 non-rejected, valid readings measured strictly after episode start (weekly is
-required; 5-hour is optional). Codex still requires both slots. Every known model window
+required; 5-hour is optional). Codex requires both slots, or a
+single weekly window read from the usage endpoint; a single window from traffic
+headers never proves recovery. Every known model window
 (including the matching watch) must have no unexpired exhausted reading;
 malformed, future or ambiguous evidence blocks recovery. Claude additionally
 requires a current profile in the ok state with entitlement under the same rule.

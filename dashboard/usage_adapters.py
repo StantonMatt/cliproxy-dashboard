@@ -628,7 +628,11 @@ class UsageCache:
                 return
         elif file.get('type') == 'codex':
             primary = [w for w in view.get('windows', []) if w.get('slot') in ('primary_window', 'secondary_window')]
-            if (sorted(w.get('slot') for w in primary) != ['primary_window', 'secondary_window']
+            # Some plans report only a weekly window. The endpoint lists every limit it has;
+            # traffic headers may omit one, so they cannot prove a lone window.
+            weekly_only = (len(primary) == 1 and primary[0].get('seconds') == 604800
+                           and primary[0].get('usage_source') == 'gateway')
+            if (not weekly_only and sorted(w.get('slot') for w in primary) != ['primary_window', 'secondary_window']
                     or any(w.get('status') != 'allowed' for w in primary)):
                 return
         else:
