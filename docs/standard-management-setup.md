@@ -29,6 +29,7 @@ On the Mac, open Settings → Connections, find the connected `user-desktop` SSH
 - Management: enabled with a separate bcrypt-hashed key and `allow-remote: false`.
 - Network: empty `server.host` gives a `*:8317` listener. The nftables `tailscale_host_guard` admits loopback and the Mac over Tailscale only; management still rejects remote requests. Mac inference connects directly to `http://100.64.0.10:8317`; management and the computer-only dashboard use SSH forwards.
 - Retry policy, verified 2026-10-27: `routing.retry.request-retry: 5`, `max-retry-interval: 45` seconds, `max-retry-credentials: 2`.
+- Request compression, on since 2026-12-26: `upstream-request-compression: true` under both `upstream.claude` and `upstream.codex`, hot-reloaded without a restart. It is off by default; here it roughly halved what Claude requests upload. The [example config](../config/gateway.example.yaml) leaves it off.
 - Claude inference: two active gateway-owned accounts, T3 `claudeAgent_gateway` on both machines and Linux shell `claude` through `scripts/claude-gateway.py`; see [Claude routing](claude-routing.md).
 - Mac tunnel: `com.user.codex-router-dashboard` LaunchAgent, forwarding only `127.0.0.1:18317` to Linux `127.0.0.1:8317` over the existing Tailscale SSH alias. It starts at login and retries after connection failures; Tailscale and Linux must be reachable.
 - Usage: collection enabled. `personal-codex-router-usage.timer` runs an independent collector every 15 seconds; the timer is enabled at boot.
