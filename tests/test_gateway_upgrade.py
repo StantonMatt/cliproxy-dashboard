@@ -157,10 +157,10 @@ class UpgradeDecisionTests(unittest.TestCase):
                 source.write_bytes(original)
                 source.chmod(0o660)
                 info = config.stat()
-                before = {'config_sha256': hashlib.sha256(original).hexdigest()}
+                before = {'config_sha256': hashlib.sha256(original).hexdigest(), 'models': {'gpt-6.2-astra'}}
                 dropins = {'zz-gateway-8.1.21.conf': selector('8.1.21'),
                            'zz-gateway-8.1.12.conf.rollback-8.1.21': selector('8.1.12')}
-                restart = Mock(side_effect=lambda: self.assertEqual(config.read_bytes(), original))
+                restart = Mock(side_effect=lambda expected: self.assertEqual(config.read_bytes(), original))
                 for context in (patch.object(upgrade, 'CONFIG', config), patch.object(upgrade, 'read_dropins', return_value=dropins),
                                 patch.object(upgrade, 'rename_dropins'), patch.object(upgrade, 'restart', restart),
                                 patch.object(upgrade, 'smoke'), patch.object(upgrade, 'notify')):
@@ -171,7 +171,28 @@ class UpgradeDecisionTests(unittest.TestCase):
                                  (info.st_ino, info.st_uid, info.st_gid, info.st_mode))
                 if not changed:
                     self.assertEqual(restored.st_mtime_ns, info.st_mtime_ns)
-                restart.assert_called_once_with()
+                restart.assert_called_once_with({'gpt-6.2-astra'})
+
+    def test_restart_holds_clients_until_models_load_and_always_releases(self):
+        for failing, expected in ((None, {'a'}), (None, set()), ('nft', {'a'}), ('systemctl', {'a'})):
+            with self.subTest(failing=failing, expected=expected):
+                steps = []
+
+                def run(*command, **kwargs):
+                    steps.append(command[:2] if command[0] == 'systemctl' else command[1].split()[0])
+                    if command[0] == failing and steps[-1] in ('table', 'delete', ('systemctl', 'restart')):
+                        raise subprocess.CalledProcessError(1, command)
+
+                models = Mock(side_effect=lambda: steps.append('models') or ({'a'} if steps.count('models') > 1 else set()))
+                with patch.object(upgrade, 'run', run), patch.object(upgrade, 'models', models), \
+                        patch.object(upgrade.time, 'sleep'):
+                    if failing == 'systemctl':
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            upgrade.restart(expected)
+                    else:
+                        upgrade.restart(expected)
+                loaded = [] if failing == 'systemctl' else ['models', 'models']
+                self.assertEqual(steps[2:], ['table', ('systemctl', 'restart'), *loaded, 'delete'])
 
     def test_baseline_records_inference_availability(self):
         for failing in (None, 'codex', 'claude'):
@@ -240,7 +261,7 @@ class UpgradeDecisionTests(unittest.TestCase):
                 config.write_bytes(b'edited' if case == 'config changed' else b'original')
                 (root / 'backup/config').mkdir(parents=True)
                 (root / 'backup/config/config.yaml').write_bytes(b'original')
-                before = {'config_sha256': hashlib.sha256(b'original').hexdigest(),
+                before = {'config_sha256': hashlib.sha256(b'original').hexdigest(), 'models': set(),
                           'inference': {p: case != f'baseline {p} unavailable' for p in upgrade.SMOKE_MODELS}}
                 state = {}
                 notify, backup, prune = Mock(), Mock(return_value=root / 'backup'), Mock()

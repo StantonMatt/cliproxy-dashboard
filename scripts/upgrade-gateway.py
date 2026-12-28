@@ -61,6 +61,21 @@ SMOKE_MODELS = {'codex': 'gpt-6.2-astra', 'claude': 'claude-haiku-5-5'}
 SETTINGS = ('server.kv-store.disabled', 'routing.retry.request-retry', 'routing.retry.max-retry-interval',
             'routing.cooldown.transient-error-cooldown-seconds', 'upstream.claude.model-level-cooling',
             'oauth.request-scoped-errors.claude')
+# While the gateway restarts, drop new connections to it so clients wait: before its accounts load it answers
+# "unknown provider", which Claude Code does not retry. Root (this script) passes. The kernel lifts it after 60 s.
+HOLD = '''table inet pcr_gateway_hold
+delete table inet pcr_gateway_hold
+table inet pcr_gateway_hold {
+  set ports { type inet_service; flags timeout; elements = { 8317 timeout 60s }; }
+  chain output {
+    type filter hook output priority -10;
+    oifname "lo" meta skuid != 0 tcp dport @ports tcp flags & (syn | ack) == syn drop
+  }
+  chain input {
+    type filter hook input priority -10;
+    iifname != "lo" tcp dport @ports tcp flags & (syn | ack) == syn drop
+  }
+}'''
 # 8.0.x strict config PATCH rejects server.server-id, which 8.1 writes; see the 8.1.12 upgrade record.
 MIN_ROLLBACK = (8, 1, 0)
 VERSION = r'\d{1,9}\.\d{1,9}\.\d{1,9}'
@@ -621,13 +636,26 @@ def restore_config(before, saved):
     log('Restored config.yaml from this run\'s backup on the same inode')
 
 
-def restart():
+def restart(expected):
     try:  # drain the in-memory usage queue first
         run('systemctl', 'start', 'personal-codex-router-usage.service', timeout=180, check=False)
     except subprocess.TimeoutExpired:
         log('Usage drain timed out; restarting anyway')
     run('systemctl', 'daemon-reload')
-    run('systemctl', 'restart', 'cliproxyapi.service', timeout=180)
+    try:
+        run('nft', HOLD)
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f'Could not hold new connections ({type(error).__name__}); restarting anyway')
+    try:
+        run('systemctl', 'restart', 'cliproxyapi.service', timeout=180)
+        wait_for(lambda: (listed := models()) and expected <= listed, 30, 'models not loaded', 0.1)
+    except StepError as error:  # the smoke test decides whether this fails the switch
+        log(f'Releasing held connections early ({error})')
+    finally:
+        try:
+            run('nft', 'delete table inet pcr_gateway_hold', check=False)
+        except (OSError, subprocess.SubprocessError):
+            pass
 
 
 def inference(provider):
@@ -723,7 +751,7 @@ def roll_back(current, before, module, state, reason, manual=False, saved=None, 
                 restore_config(before, saved)
             except Exception as error:  # still restart the previous version; its smoke test reports the config
                 log(f'Config restore failed ({describe(error)}); restarting {previous} anyway')
-        restart()
+        restart(before['models'])
         smoke(previous, before, module)
     except BaseException as error:
         notify(state, 'rollback_failed', current, previous, f'Gateway {current} failed ({reason}) and the rollback to '
@@ -803,7 +831,7 @@ def upgrade(args):
         return 0
     try:
         rename_dropins(switch_plan(read_dropins(), current, new, base))
-        restart()
+        restart(before['models'])
         smoke(new, before, module)
     except BaseException as error:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second SIGTERM must not skip the rollback

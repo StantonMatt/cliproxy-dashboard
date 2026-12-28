@@ -36,7 +36,10 @@ desktop was off waits for the next 09:00 rather than switching at boot, possibly
    A failed check never stops the upgrade; it only leaves that feature off.
 7. Does not wait for idle. The gateway is never idle long enough (an earlier 120-second
    idle wait left 8.1.25 and 8.1.27 staged for nights), so the restart cuts any request in
-   flight and clients retry.
+   flight and clients retry. New connections wait until the accounts have loaded: a temporary
+   nftables table (`pcr_gateway_hold`) drops their first packets, because the gateway answers
+   `400 unknown provider` for a moment after starting and Claude Code does not retry that. The
+   kernel lifts the hold after 60 seconds even if the upgrader dies; without `nft` the restart goes ahead unheld.
 8. Runs the same tiny Codex and Claude inference probes used after the switch. If either
    fails, it logs the baseline failure and leaves the release staged without rejecting it.
    Otherwise, it runs the regular `personal-codex-router-backup.service`, then copies config,
