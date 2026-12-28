@@ -45,8 +45,9 @@ still requires fresh allowance evidence before routing can proceed. Existing
 session affinity is unchanged. The Claude account projection exposes `near_limit`
 and `near_limit_windows` (`five_hour`/`seven_day`) for the dashboard card cue.
 
-Claude/Codex successful idle usage checks run daily with independent per-account
-jitter of up to one hour, rather than hourly. Each endpoint cache also detects:
+Claude/Codex usage has a daily check with independent per-account jitter of up to
+one hour. Enabled accounts without traffic are also read every 30 minutes, as
+described below. Each endpoint cache also detects:
 
 - an observed available-to-error/cooldown transition in inventory `status`,
   `unavailable` or `next_retry_after` (including an initial cooled observation);
@@ -75,6 +76,15 @@ New traffic headers do not restart this timer. Manual routing exclusions
 skip this extra check. A failed check follows the retry budget even if
 the retained reading shows a reset days away.
 
+Providers sometimes reset usage before the announced time. An enabled Claude or
+Codex account whose newest reading, from headers or the endpoint, is 30 minutes
+old is therefore read again (`IDLE_READ`), also when it is exhausted or its watch
+owns the regular reads. Accounts with traffic stay current from headers and need
+no extra read. A failed extra read keeps the
+last reading and its status and leaves the ordinary schedule alone, except that
+a 401 asks for a sign-in; the next extra read then waits one hour, doubling up
+to a day. These reads do not bring a profile read with them.
+
 For Claude, a due event reads OAuth profile before usage. Profile and usage have
 separate endpoint budgets; a blocked or failed profile does not prevent an
 otherwise permitted usage read. A successful profile event marks usage due once,
@@ -95,7 +105,7 @@ their normal event schedule and backoff. Provider cooldowns and failed-attempt
 backoffs keep watch ownership. The collector clamps saved successful schedules
 to required reset reads or the daily read's latest jitter deadline, preserving
 provider Retry-After. An idle zero with no reset still expires after 15 minutes;
-expiry does not add a recurring endpoint poll or imply fresh allowance.
+expiry does not add an endpoint poll of its own or imply fresh allowance.
 
 Model windows, extra spend and reset grants keep their own measured times.
 Primary headers cannot freshen them, and omitted optional fields retain their

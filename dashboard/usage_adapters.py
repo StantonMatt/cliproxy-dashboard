@@ -26,6 +26,7 @@ MODEL_BLOCK_RETRY = 180
 MODEL_BLOCK_QUIET = 900
 # Weekly usage must fall this many points to count as a redeemed reset; less can be rounding.
 RESET_DROP = 5
+IDLE_READ = 30 * 60  # Oldest reading of an enabled account before its endpoint is asked again.
 CLAUDE_URL = 'https://api.anthropic.com/api/oauth/usage'
 XAI_URL = 'https://cli-chat-proxy.grok.com/v1/billing?format=credits'
 XAI_HEADERS = {
@@ -342,7 +343,7 @@ class UsageCache:
 
     Scheduling uses a monotonic clock; published observations use wall time.
     Claude/Codex reads follow events, each usage reset that passes after the last
-    read, and a jittered daily safety check.
+    read, a reading that turns 30 minutes old, and a jittered daily safety check.
     Manual/redemption reads bypass local delays, never provider Retry-After.
     Failed attempts retain original successful timestamps, never response bodies.
     """
@@ -528,6 +529,25 @@ class UsageCache:
             now = self.clock()
             if now >= entry['started'] + 15 * 60 and (paused or self._codex_spent(entry['view'])):
                 entry['due'] = min(entry['due'], now)
+
+    def check_idle(self, file):
+        """Reread an account without traffic: a provider can reset its usage at any time."""
+        if file.get('type') not in ('codex', 'claude') or file.get('disabled') or file.get('status') == 'disabled':
+            return
+        key = (file['type'], file.get('auth_index'))
+        with self.lock:
+            entry = self.entries.get(key)
+            if (not entry or entry['binding'] != observation_binding(file)
+                    or entry['inflight'] or 'scheduled_retry_due' not in entry):
+                return
+            now, measured = self.clock(), epoch(entry['view'].get('checked_at')) or 0
+            if (now >= max(entry['started'] + min(86400, IDLE_READ * 2 ** entry.get('idle_failures', 0)),
+                           entry['provider_due'], entry['scheduled_retry_due'])
+                    and self.wall_clock() - measured >= IDLE_READ):
+                # A failed extra read gives this deadline back, so it never delays the ordinary ones.
+                entry.setdefault('idle_due', entry['due'])
+                entry['due'] = min(entry['due'], now)
+                self.pending.add(key)
 
     def signed_in(self, file):
         # A confirmed sign-in replaced the credential an earlier 401 was read with.
@@ -772,6 +792,9 @@ class UsageCache:
                     or self.clock() < entry['due'] and not reset_due)):
                 return copy.deepcopy(entry['view']) if entry['binding'] == binding else empty
             view = copy.deepcopy(entry['view']) if entry['binding'] == binding else empty
+            idle_due = entry.pop('idle_due', None)
+            if manual or force or reset_due:
+                idle_due = None
             self.pending.discard(key)
             entry.update(inflight=True, binding=binding, view=copy.deepcopy(view),
                          read_at=self.wall_clock(), started=self.clock())
@@ -826,11 +849,18 @@ class UsageCache:
                 wait = max(wait, provider_wait)
             if rate_limited:
                 wait = max(3600, wait)
-            view.update(status='error', error='http_429' if rate_limited else 'usage_unavailable')
+            # A failed extra read says nothing against a reading that still holds.
+            if view.get('auth_state') == 'sign_in_required':
+                idle_due = None
+            if idle_due is None:
+                view.update(status='error', error='http_429' if rate_limited else 'usage_unavailable')
         finally:
             with self.lock:
-                entry['failures'] = 0 if success else min(10, entry['failures'] + 1)
-                backoff = 0 if success else min(86400, INTERVAL * 2 ** (entry['failures'] - 1))
+                idle_failed = not success and idle_due is not None
+                entry['idle_failures'] = 0 if success else min(10, entry.get('idle_failures', 0) + 1)
+                if not idle_failed:
+                    entry['failures'] = 0 if success else min(10, entry['failures'] + 1)
+                backoff = 0 if success or idle_failed else min(86400, INTERVAL * 2 ** (entry['failures'] - 1))
                 normal = self.interval or (86400 + self.daily_jitter() if success and file['type'] in ('codex', 'claude') else INTERVAL)
                 jitter = self.jitter()
                 delay = exhausted_delay(view['windows'], self.wall_clock())
@@ -869,7 +899,8 @@ class UsageCache:
                 entry.update(view=view, inflight=False,
                              provider_due=max(entry['provider_due'], self.clock() + provider_wait),
                              scheduled_retry_due=self.clock() + 3600 if rate_limited else 0,
-                             due=self.clock() + max(scheduled, local_backoff, retry_wait))
+                             due=idle_due if idle_failed else
+                             self.clock() + max(scheduled, local_backoff, retry_wait))
                 if entry.pop('invalidated', False) and not rate_limited:
                     entry['due'] = entry['provider_due']
         return copy.deepcopy(view)

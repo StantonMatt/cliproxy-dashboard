@@ -210,6 +210,85 @@ class GatewayBudgetTests(unittest.TestCase):
         self.assertEqual(server.fetch_account(row, call=self.call, cache=self.cache)['windows'][0]['remaining'], 100)
         self.assertEqual(self.call.call_count, 3)
 
+    def idle_poll(self, row, at, **options):
+        self.elapsed = at
+        self.cache.check_idle(row)
+        return (server.fetch_account(row, call=self.call, cache=self.cache) if row['type'] == 'codex'
+                else self.cache.fetch(row, self.call, **options))
+
+    def test_idle_accounts_notice_an_early_reset_within_half_an_hour(self):
+        for provider, used in (('claude', 100), ('claude', 40), ('codex', 40)):
+            with self.subTest(provider=provider, used=used):
+                self.setUp()
+                row = account(provider)
+                def body(used):
+                    return (claude_body(used, NOW + 90000, weekly_reset=NOW + 90000) if provider == 'claude'
+                            else codex_body(used, NOW + 90000))
+                self.call.return_value['body'] = body(used)
+                for at in range(0, 7200, 60):
+                    self.idle_poll(row, at)
+                    self.assertEqual(self.call.call_count, 1 + at // 1800)
+                self.call.return_value['body'] = body(0)
+                self.assertEqual(self.idle_poll(row, 7200)['windows'][0]['used'], 0)
+
+    def test_idle_read_reaches_an_account_its_own_watch_reads_daily(self):
+        row = dict(account(), provider='claude', key='claude-a.json')
+        watch = dict(id='claude', email=row['email'], independent_windows=False, status='ok', checked_at=usage.stamp(NOW),
+                     attempted_at=usage.stamp(NOW), next_attempt_at=usage.stamp(NOW + 80000),
+                     windows=[dict(kind='seven_day', used=100, remaining=0, resets_at=NOW + 80000)])
+        self.call.return_value['body'] = claude_body(100, reset=NOW + 80000, weekly_reset=NOW + 80000)
+        self.cache.fetch(row, self.call)
+        self.idle_poll(row, 1740, runtime_rows=[row], watched=[watch])
+        self.call.assert_called_once()
+        self.idle_poll(row, 1800, runtime_rows=[row], watched=[watch])
+        self.assertEqual(self.call.call_count, 2)
+
+    def test_idle_checks_leave_busy_and_disabled_accounts_alone(self):
+        self.call.return_value['body'] = claude_body(40, reset=NOW + 90000)
+        for change in (dict(disabled=True), dict(status='disabled'), dict(email='other@example.test')):
+            self.setUp()
+            self.idle_poll(account(), 0)
+            self.elapsed = 7200
+            self.cache.check_idle(dict(account(), **change))
+            self.assertFalse(self.cache.pending)
+        self.cache.entries[('claude', 'claude-a')]['view']['checked_at'] = usage.stamp(NOW + 7000)
+        self.cache.check_idle(account())
+        self.assertFalse(self.cache.pending)
+
+    def test_failed_idle_read_keeps_the_reading_and_backs_off(self):
+        for used in (100, 40):
+            for failure in (dict(status_code=503), dict(status_code=429)):
+                with self.subTest(used=used, failure=failure):
+                    self.setUp()
+                    self.call.return_value['body'] = claude_body(used, reset=NOW + 90000, weekly_reset=NOW + 90000)
+                    self.idle_poll(account(), 0)
+                    self.call.return_value = failure
+                    view = self.idle_poll(account(), 1800)
+                    self.assertEqual((view['status'], view['error'], view['checked_at']), ('ok', None, usage.stamp(NOW)))
+                    for at in range(1860, 5400, 60):
+                        self.idle_poll(account(), at)
+                    self.assertEqual(self.call.call_count, 2)
+                    self.call.return_value = dict(status_code=200, body=claude_body(0, reset=NOW + 90000))
+                    self.assertEqual(self.idle_poll(account(), 5460)['windows'][0]['used'], 0)
+        self.setUp()
+        self.call.return_value['body'] = claude_body(40, reset=NOW + 2400, weekly_reset=NOW + 90000)
+        self.idle_poll(account(), 0)
+        self.call.return_value = dict(status_code=503)
+        self.idle_poll(account(), 1800)
+        # The read just after an announced reset is not held back by the failed one.
+        self.call.return_value = dict(status_code=200, body=claude_body(0, reset=NOW + 20400, weekly_reset=NOW + 90000))
+        self.assertEqual(self.idle_poll(account(), 2460)['windows'][0]['used'], 0)
+        self.call.return_value = dict(status_code=401)
+        view = self.idle_poll(account(), 4260)
+        self.assertEqual((view['status'], view['auth_state']), ('error', 'sign_in_required'))
+        # A signed-out account is asked less and less, down to once a day.
+        for at in range(4320, 4260 + 3 * 86400, 60):
+            self.idle_poll(account(), at)
+        reads = self.call.call_count
+        for at in range(4260 + 3 * 86400, 4260 + 4 * 86400, 60):
+            self.idle_poll(account(), at)
+        self.assertLessEqual(self.call.call_count - reads, 1)
+
     def test_exhausted_last_success_failure_keeps_reset_deadline(self):
         self.cache.jitter = lambda: 30
         self.call.return_value['body'] = claude_body(100, reset=NOW + 90000)

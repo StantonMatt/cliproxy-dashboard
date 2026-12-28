@@ -1480,6 +1480,9 @@ class GatewayState:
                 # Profile owns a separate endpoint budget and is read even if usage cools down.
                 list(pool.map(lambda f: self.profiles.fetch(f, api, self.usage_cache),
                               [f for f in all_files if f.get('type') == 'claude']))
+                # After the profiles, which would otherwise be read again with every idle account.
+                for file in files + [f for f in all_files if f.get('type') == 'claude']:
+                    self.usage_cache.check_idle(file)
                 accounts = list(pool.map(lambda f: fetch_account(f, self.resets, cache=self.usage_cache, credit_spending=self.credit_spending), files))
                 # Share the gateway poll's workers; refresh/browser requests obey the same budget.
                 usage_accounts = list(pool.map(lambda f: self.usage_cache.fetch(
