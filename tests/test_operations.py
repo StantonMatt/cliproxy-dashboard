@@ -69,6 +69,13 @@ class OrchestrationTests(unittest.TestCase):
                     push_mode.main('worker')
                 self.assertEqual(run.call_args.kwargs['input'], b'{}')
 
+    def test_unreadable_dashboard_leaves_the_last_status_to_expire(self):
+        self.hook.fetch_dashboard.side_effect = RuntimeError('timed out')
+        with patch.dict(sys.modules, orchestration_mode=self.hook), patch.object(subprocess, 'run') as run, \
+                self.assertRaises(SystemExit):
+            push_mode.main('worker')
+        run.assert_not_called()
+
     def test_routing_mode_is_preferred_and_limited_to_known_modes(self):
         self.hook = Mock(spec=['fetch_dashboard', 'timestamp', 'classify_mode', 'routing_mode'],
                          fetch_dashboard=self.hook.fetch_dashboard, timestamp=self.hook.timestamp)
@@ -76,10 +83,10 @@ class OrchestrationTests(unittest.TestCase):
         for pace in ('Astra-led', 'Conservation', 'Reserve'):
             mode = 'Codex + Claude · ' + pace
             self.hook.routing_mode.return_value = mode
-            self.assertEqual(push_mode.snapshot(self.hook), dict(mode=mode, checked_at=self.checked))
+            self.assertEqual(push_mode.snapshot(self.hook, self.hook.fetch_dashboard()), dict(mode=mode, checked_at=self.checked))
         for mode in ('Codex + Claude · Reserve (private)', 'Codex + Claude · ', None):
             self.hook.routing_mode.return_value = mode
-            self.assertEqual(push_mode.snapshot(self.hook), {})
+            self.assertEqual(push_mode.snapshot(self.hook, self.hook.fetch_dashboard()), {})
         self.hook.classify_mode.assert_not_called()
 
 

@@ -10,7 +10,7 @@ The certificate covers `router.tailnet-example.ts.net`. Generated links always u
 
 ## Orchestration mode without dashboard access
 
-For a Linux worker outside the dashboard allowlist, the desktop can send just the mode and gateway observation time over an existing outbound SSH connection. Both machines need the skills hook at `~/.claude/hooks/orchestration_mode.py` with `routing_mode` or the older `classify_mode`, and local snapshot support. The desktop reads the loopback overview every 30 seconds. A failed reading clears the mode. Keep both clocks synchronized. The worker reports an inconclusive check for observations in the future or more than 180 seconds old.
+For a Linux worker outside the dashboard allowlist, the desktop can send just the mode and gateway observation time over an existing outbound SSH connection. Both machines need the skills hook at `~/.claude/hooks/orchestration_mode.py` with `routing_mode` or the older `classify_mode`, and local snapshot support. The desktop reads the loopback overview every 30 seconds. A reading that shows the gateway offline or stale clears the mode; if the dashboard can't be read, the last mode stays until it expires. Keep both clocks synchronized. The worker reports an inconclusive check for observations in the future or more than 180 seconds old.
 
 The full installer ships the user units disabled. To install only this feature, run the following from the router checkout on the desktop. Replace `worker` with the trusted SSH alias. It needs a verified host key and a noninteractive identity that works without an agent.
 

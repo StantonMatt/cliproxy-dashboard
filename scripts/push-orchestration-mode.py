@@ -20,9 +20,7 @@ MODES = ('Codex + Claude', 'Claude only', 'Codex only', 'Codex + Claude · Astra
          'Codex + Claude · Conservation', 'Codex + Claude · Reserve')
 
 
-def snapshot(hook):
-    # Use the hook's transport-only fallback once, still on loopback.
-    data = hook.fetch_dashboard((OVERVIEW, OVERVIEW))
+def snapshot(hook, data):
     now = datetime.now(timezone.utc)
     gateway = data['gateway']
     checked = hook.timestamp(gateway['checked_at'])
@@ -42,9 +40,15 @@ def snapshot(hook):
 
 
 def main(host):
+    import orchestration_mode
     try:
-        import orchestration_mode
-        status = snapshot(orchestration_mode)
+        # Use the hook's transport-only fallback once, still on loopback.
+        data = orchestration_mode.fetch_dashboard((OVERVIEW, OVERVIEW))
+    except Exception:
+        # A slow dashboard says nothing about the mode; the worker expires its last reading itself.
+        sys.exit('Dashboard not readable. Remote status left to expire.')
+    try:
+        status = snapshot(orchestration_mode, data)
     except Exception:
         # Invalidate a previous success immediately, without logging dashboard details.
         status = {}
