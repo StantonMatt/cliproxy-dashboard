@@ -35,7 +35,7 @@ Validation using the Linux desktop app's bundled Codex executable:
 - The personal authentication file was untouched by the repair. Gateway, dashboard, and Tailscale services remained active.
 - No existing desktop process was restarted, and no phone pairing was attempted. Fully quit and reopen the Linux app to load the repaired provider settings, then retry the failed task.
 
-Private backup and guarded rollback: `/home/user/.codex/gateway-integration/chatgpt-signin-repair-20260922T214113Z/rollback.py`. Rollback restores the original provider configuration only if no later edits have occurred; it does not change ChatGPT sign-in and would restore the prior authentication conflict. See `linux-chatgpt-auth-repair.json` for the evidence boundary.
+The private backup and rollback script from this repair were retired on 2026-12-30. See `linux-chatgpt-auth-repair.json` for the evidence boundary.
 
 ### Existing-task provider repair
 
@@ -43,7 +43,7 @@ The user's subsequent retry failed in existing task `00000000-0000-4000-8000-000
 
 After the user closed the Linux desktop app to release its writer lock, the supported app-server `thread/resume` API changed that task to `personal_codex_gateway`. A separate fresh process resumed the same task without a provider override and reported both its stored and runtime provider as `personal_codex_gateway`, retaining `gpt-6-astra`, `xhigh`, and ChatGPT account recognition. No user prompt was submitted by the repair. The user subsequently confirmed that the desktop retry worked and the phone connected successfully to the Linux desktop through Remote. Other historical tasks retaining `openai` may need the same supported provider migration.
 
-The private `resumed-thread` subdirectory under the repair backup contains the original rollout, selected metadata, and verification results. The configuration rollback above does not undo this task-provider migration.
+The original rollout and verification results saved with that backup were retired with it.
 
 ## Documented Mac-host alternative
 

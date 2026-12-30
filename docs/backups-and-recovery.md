@@ -23,7 +23,6 @@ Completed snapshots older than **14 days** are removed after a successful backup
 
 - `/var/lib/cliproxyapi-dashboard-backups/20260922T162042Z`
 - `/home/user/.local/state/personal-codex-router/backups/`
-- `/home/user/.codex/gateway-integration/` (dated directories)
 
 ## Run and inspect
 
