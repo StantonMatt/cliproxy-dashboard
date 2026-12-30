@@ -98,7 +98,7 @@ Prerequisites: Kubuntu on x86_64 (Linux amd64) with systemd, Python 3.11+, and N
    experimental_bearer_token = "<gateway-client-key>"
    ```
 
-   Select a model returned by the gateway. Optional retries from the working setup are `request_max_retries = 8` and `stream_max_retries = 8` within the provider table. WebSocket transport also needs gateway account metadata; follow [Codex WebSockets](docs/codex-websockets.md) before enabling that transport on accounts.
+   Select a model returned by the gateway. Optional retries from the working setup are `request_max_retries = 8` and `stream_max_retries = 8` within the provider table. On a slow or limited internet connection, also set `stream_idle_timeout_ms = 1500000` (25 minutes) there: with Codex's 5-minute default, uploading a long conversation full of screenshots can time out and restart from zero on every retry. WebSocket transport also needs gateway account metadata; follow [Codex WebSockets](docs/codex-websockets.md) before enabling that transport on accounts.
 
    Check: ask Codex for a short reply and find the request, provider and account in the dashboard's requests list.
 
