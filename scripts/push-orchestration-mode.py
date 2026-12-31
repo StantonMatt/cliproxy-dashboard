@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-OVERVIEW = 'http://127.0.0.1:8320/api/overview'
+OVERVIEW = 'http://127.0.0.1:8320/api/overview?usage=0'
 WRITE_MODE = """
 set -eu
 cd "$HOME/.local/state/router-orchestration"

@@ -169,7 +169,7 @@ def gvariant_string(value):
 
 def deliver():
     # One canonical outbox survives dashboard restarts and browser reloads.
-    req = Request('http://127.0.0.1:8320/api/overview', headers={'X-Router-Request': '1'})
+    req = Request('http://127.0.0.1:8320/api/overview?usage=0', headers={'X-Router-Request': '1'})
     try:
         with urlopen(req, timeout=5) as response:
             notices = json.load(response).get('notifications', {})

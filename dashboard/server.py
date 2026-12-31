@@ -2176,8 +2176,10 @@ def usage_summary(start, db=DB, fast_modes=None, gateway=None):
                     row.pop(key, None)
             for row in result['claude']['hours']:
                 row.pop('email', None)
-            candidates = query('SELECT ' + usage_request_fields(columns) +
-                                     ' FROM usage WHERE ' + since_sql + ' ORDER BY id DESC LIMIT 200', since_args)
+            # By id, a short range with under 200 requests would scan the whole table.
+            newest = 'request_time DESC, id DESC' if indexed else 'id DESC'
+            candidates = query('SELECT ' + usage_request_fields(columns) + ' FROM usage WHERE ' + since_sql +
+                               ' ORDER BY ' + newest + ' LIMIT 200', since_args)
             ordered = [(timestamp_key(r['timestamp']), r['id'], dict(r)) for r in candidates]
             ordered = sorted((r for r in ordered if r[0] is not None), key=lambda r: r[:2], reverse=True)
             for _, _, row in ordered[:12]:
@@ -2338,7 +2340,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.account_error(account_add.AccountError('gateway_error', 'Gateway temporarily unavailable.', 503))
         if url.path == '/api/overview':
             try:
-                start = parse_qs(url.query).get('since', ['1970-01-01T00:00:00Z'])[0]
+                params = parse_qs(url.query)
+                start = params.get('since', ['1970-01-01T00:00:00Z'])[0]
                 parsed = dt.datetime.fromisoformat(start.replace('Z', '+00:00'))
                 if parsed.tzinfo is None:
                     raise ValueError()
@@ -2355,7 +2358,8 @@ class Handler(BaseHTTPRequestHandler):
                 account.update(key=runtime.get('key'), routing_id=runtime.get('routing_id'),
                                routing_enabled=runtime.get('routing_enabled'), routing_draining=runtime.get('routing_draining'),
                                runtime_available=routing_policy.claude_runtime_available(runtime) if runtime else None)
-            usage = usage_summary(start, DB, self.server.state.fast_modes, gateway)
+            usage = (None if params.get('usage') == ['0'] else
+                     usage_summary(start, DB, self.server.state.fast_modes, gateway))
             data = {'generated_at': utcnow(), 'gateway': gateway,
                     'provider_status': provider_status.read_snapshot(),
                     'watch_accounts': watched,

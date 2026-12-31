@@ -945,7 +945,7 @@ def reconcile_providers():
     """One timer reconciles independently; an unsaved Claude default is passive."""
     overview = {}
     try:
-        req = Request('http://127.0.0.1:8320/api/overview', headers={'X-Router-Request': '1'})
+        req = Request('http://127.0.0.1:8320/api/overview?usage=0', headers={'X-Router-Request': '1'})
         with urlopen(req, timeout=15) as response:
             overview = json.load(response)
     except Exception:
@@ -999,7 +999,7 @@ def main():
             wanted = selection(inventory=inventory)
             overview = {}
             if wanted['mode'] != 'round-robin' and len(emails) > 1 and not suspended(STATE):
-                req = Request('http://127.0.0.1:8320/api/overview', headers={'X-Router-Request': '1'})
+                req = Request('http://127.0.0.1:8320/api/overview?usage=0', headers={'X-Router-Request': '1'})
                 try:
                     with urlopen(req, timeout=15) as response:
                         overview = observations(json.load(response).get('gateway', {}))

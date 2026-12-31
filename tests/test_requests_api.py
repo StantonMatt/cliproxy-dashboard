@@ -429,11 +429,11 @@ class RequestsTests(unittest.TestCase):
                 self.assertIsNone(row['email'])
                 self.assertIsNone(row['forwarded_service_tier'])
 
-    def test_recent_still_uses_only_last_200_candidates_and_twelve_rows(self):
+    def test_recent_is_newest_by_time_like_the_requests_page(self):
         self.insert(['2026-10-04T00:00:00Z'] + ['2026-10-03T03:00:00Z'] * 230)
         recent = app.usage_summary(START, self.db)['recent']
-        self.assertEqual([r['model'] for r in recent], list(map(str, range(230, 218, -1))))
-        self.assertEqual(self.get({'limit': 1})[1]['rows'][0]['model'], '0')
+        self.assertEqual([r['model'] for r in recent], ['0', *map(str, range(230, 219, -1))])
+        self.assertEqual([r['id'] for r in recent], [r['id'] for r in self.get({'limit': 12})[1]['rows']])
 
     def test_old_schema_without_provider_or_optional_columns(self):
         self.db.unlink()

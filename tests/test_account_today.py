@@ -63,9 +63,9 @@ class AccountTodayTests(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(self.db)) as con, con:
             con.executemany('INSERT INTO usage (provider, auth_index, timestamp, failed) VALUES (?,?,?,?)', rows)
 
-    def overview(self, since='1970-01-01T00:00:00Z'):
+    def overview(self, since='1970-01-01T00:00:00Z', extra=''):
         handler = object.__new__(app.Handler)
-        handler.path = '/api/overview?since=' + since
+        handler.path = '/api/overview?since=' + since + extra
         handler.headers = {}
         handler.allowed = Mock(return_value=True)
         handler.send = Mock()
@@ -79,6 +79,16 @@ class AccountTodayTests(unittest.TestCase):
         status, body = handler.send.call_args.args
         self.assertEqual(status, 200)
         return json.loads(body)
+
+    def test_overview_without_usage_never_reads_the_database(self):
+        full = self.overview()
+        with patch.object(app, 'usage_summary', side_effect=AssertionError('read usage')):
+            light = self.overview(extra='&usage=0')
+        self.assertIsNone(light.pop('usage'))
+        for data in (full, light):
+            data.pop('generated_at')
+        full.pop('usage')
+        self.assertEqual(light, full)
 
     def test_overview_today_matches_auth_index_and_provider_with_local_hours(self):
         self.create_db()

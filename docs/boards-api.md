@@ -180,6 +180,12 @@ malformed and repeated values return 400 `{"error":"Invalid account"}`.
 Account identifiers can occur under more than one provider; add `provider` to
 select a single provider's account.
 
+## Overview without usage
+
+`GET /api/overview?usage=0` skips the usage database: `usage` is `null` and
+per-account request counts read zero. Background checks that need only accounts,
+allowances, health or notifications use it, so a slow database can't delay them.
+
 ## Saved layout version 2
 
 `GET /api/overview` returns:
