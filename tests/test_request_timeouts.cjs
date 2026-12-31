@@ -19,7 +19,7 @@ const context=vm.createContext({console,Date,Set,Math,Number,String,Object,JSON,
     return {on(){},emit(){},listen(){},close(){}};
   },request(options,reply){const upstream=new Upstream(options,reply);upstreams.push(upstream);return upstream;}}});
 vm.runInContext(source.replace(/^#!.*\n/,'').replace(/^import .*;\n/gm,''),context);
-assert.equal(callbacks.length,10);
+assert.equal(callbacks.length,18);
 function request(route){
   const incoming=new EventEmitter();
   Object.assign(incoming,{method:'POST',url:route,headers:{host:'127.0.0.1:18749'},

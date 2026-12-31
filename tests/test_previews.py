@@ -162,7 +162,7 @@ class PreviewTests(unittest.TestCase):
 
     def test_registration_restricts_targets_duration_names_and_preserves_slots(self):
         c = {'base_port': 8400, 'previews': []}
-        for port in (22, 80, 8317, 8320, 8400, 5432):
+        for port in (22, 80, 8317, 8320, 8400, 8417, 5432):
             with self.assertRaises(ValueError): preview.add(c, 'demo', port)
         for host in ('evil.test', 'localhost\r\nInjected: true', '100.64.0.10:8317'):
             with self.assertRaises(ValueError): preview.add(c, 'demo', 3000, host=host)
@@ -172,10 +172,10 @@ class PreviewTests(unittest.TestCase):
         self.assertEqual(preview.add(c, 'demo', 3000)['listen'], 8401)
         with self.assertRaises(ValueError): preview.add(c, 'demo', 3001)
         self.assertEqual(preview.add(c, 'second', 3001)['listen'], 8402)
-        for i in range(3,9):
+        for i in (*range(3,9), *range(10,18)):  # 8409 is the dashboard
             self.assertEqual(preview.add(c, 'project-'+str(i), 3000+i)['listen'],8400+i)
-        with self.assertRaisesRegex(ValueError,'eight'):
-            preview.add(c,'ninth',3009)
+        with self.assertRaisesRegex(ValueError,'sixteen'):
+            preview.add(c,'seventeenth',3018)
 
     def test_permanent_registration_preserves_shape_slot_and_duration(self):
         c = {'base_port': 8400, 'previews': []}
@@ -194,10 +194,10 @@ class PreviewTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '--permanent or --hours'):
             preview.add(c, 'demo', 3000, hours=4, permanent=True)
         self.assertEqual(c['previews'], [permanent])
-        for i in range(2,9):
+        for i in (*range(2,9), *range(10,18)):
             self.assertEqual(preview.add(c, 'project-'+str(i), 3000+i, permanent=True)['listen'],8400+i)
-        with self.assertRaisesRegex(ValueError, 'eight'):
-            preview.add(c, 'ninth', 3009, permanent=True)
+        with self.assertRaisesRegex(ValueError, 'sixteen'):
+            preview.add(c, 'seventeenth', 3018, permanent=True)
 
     def test_proxy_http_websocket_access_controls_and_expiry(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -220,7 +220,7 @@ class PreviewTests(unittest.TestCase):
             for base in range(18500, 19500, 10):
                 sockets = []
                 try:
-                    for port in range(base, base+10):
+                    for port in range(base, base+18):
                         s = socket.socket();s.bind(('127.0.0.1',port));sockets.append(s)
                     break
                 except OSError:
@@ -237,7 +237,7 @@ class PreviewTests(unittest.TestCase):
                                             'ROUTER_PREVIEW_DASHBOARD_PORT': str(upstream.server_port)},
                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:
-                wait_for_preview(process, cert, *range(base, base+10))
+                wait_for_preview(process, cert, *range(base, base+18))
 
                 def request(port, method='GET', headers=None, path='/nested?query=one', secure=True, source=None, full=False):
                     con = (http.client.HTTPSConnection('127.0.0.1',port,timeout=2,context=context,source_address=source)
@@ -302,7 +302,7 @@ class PreviewTests(unittest.TestCase):
                     for method in ('GET','POST'):
                         self.assertEqual(request(base+9,method,path=endpoint)[0],403)
                 # Every port redirects HTTP without contacting an upstream; path/query are exact.
-                for port in range(base,base+10):
+                for port in range(base, base+18):
                     code, body, headers=request(port,secure=False,full=True)
                     self.assertEqual(code,308)
                     self.assertEqual(dict(headers)['location'],f'https://localhost:{port}/nested?query=one')

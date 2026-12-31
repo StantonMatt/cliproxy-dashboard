@@ -177,7 +177,7 @@ class ClaudeWarningsTests(unittest.TestCase):
         for base in range(19600, 20600, 10):
             sockets = []
             try:
-                for port in range(base, base+10):
+                for port in range(base, base+18):
                     sock = socket.socket()
                     sockets.append(sock)
                     sock.bind(('127.0.0.1', port))

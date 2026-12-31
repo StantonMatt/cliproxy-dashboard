@@ -380,7 +380,9 @@ def device_preflight():
     anchor = '    counter drop\n  }\n  chain forward'
     boundary = '    iifname != "tailscale0" return'
     rule = ('    ip saddr { ' + ', '.join(d['tailscale_ip'] for d in devices) +
-            ' } tcp dport 8400-8409 ct state new counter accept comment "' + marker + '"\n')
+            ' } tcp dport 8400-8417 ct state new counter accept comment "' + marker + '"\n')
+    # Guards from before the second eight slots
+    rules = rules.replace('tcp dport 8400-8409 iifname', 'tcp dport 8400-8417 iifname')
     if marker in rules:
         lines = [line for line in rules.splitlines(keepends=True) if marker in line]
         if len(lines) != 1 or not lines[0].lstrip().startswith('ip saddr {'):
@@ -389,7 +391,7 @@ def device_preflight():
     else:
         if rules.count(anchor) != 1 or rules.count(boundary) != 1:
             raise RuntimeError('Firewall layout changed; inspect before updating')
-        preview_boundary = '    tcp dport 8400-8409 iifname != "lo" iifname != "tailscale0" counter drop comment "Previews blocked on non-private interfaces"\n'
+        preview_boundary = '    tcp dport 8400-8417 iifname != "lo" iifname != "tailscale0" counter drop comment "Previews blocked on non-private interfaces"\n'
         rules = rules.replace(boundary, preview_boundary + boundary).replace(anchor, rule + anchor)
     if 'Previews blocked on non-private interfaces' not in rules:
         raise RuntimeError('Firewall preview boundary missing; inspect before updating')

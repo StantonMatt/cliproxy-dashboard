@@ -102,7 +102,7 @@ function portal(c) {
   const entries=c.previews.filter(p=>expiresAt(p)>Date.now());
   return `<!doctype html><html lang="en"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Private previews</title><style>body{margin:48px auto;padding:0 24px;max-width:600px;background:#0b0e13;color:#edf1f7;font:16px system-ui}h1{font-size:26px}a{display:block;padding:20px 0;color:#87c3ff;text-decoration:none}small{display:block;color:#8c98aa;margin-top:6px}p{color:#8c98aa}</style><a href="https://${escape(externalHost(c))}:${c.base_port+9}/">Personal Router ↗</a><h1>Previews</h1>${entries.length?entries.map(p=>`<a href="https://${escape(externalHost(c))}:${p.listen}/">${escape(p.name)} ↗<small>${p.permanent===true?'Permanent':`Until ${escape(new Date(p.expires_at*1000).toISOString().replace('T',' ').slice(0,16))} UTC`}</small></a>`).join(''):'<p>No active previews.</p>'}</html>`;
 }
-for (let port=initial.base_port; port<initial.base_port+10; port++) {
+for (let port=initial.base_port; port<initial.base_port+18; port++) {
   const server=https.createServer({...credentials,handshakeTimeout:15000,connectionsCheckingInterval:1000},(req,res)=>{
     let c;try{c=config();}catch{return respond(res,503,'Preview configuration unavailable.');}
     if(!permitted(req,port,c))return respond(res,403,'Private device access required.');
