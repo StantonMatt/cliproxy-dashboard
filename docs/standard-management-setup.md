@@ -39,6 +39,8 @@ On the Mac, open Settings → Connections, find the connected `user-desktop` SSH
 
 ## Model routes
 
+December 30, 2026: a second paid Codex account was signed in, so Codex routing modes choose between accounts and failover is available again. The next paragraph describes the single-account period before that.
+
 October 29, 2026: Codex now has one configured identity, `account-a@example.com` (Pro). The Free Codex account was removed on October 29 at the user's request. Both Claude accounts, including Claude B at the retired Codex email, remain unchanged. Codex routing modes converge to neutral priority; there is no account failover. The two-account verification scripts skip with a clear message until two Codex identities are configured again.
 
 Verified 2026-10-27 through the management auth-file and per-account model listings: `account-a@example.com` is Pro and `account-b@example.com` is Free. The Free listing excludes `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol` and `gpt-5.6-sol`; the Pro listing includes all four.

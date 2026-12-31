@@ -235,7 +235,7 @@ T3 Code schedules [daily upkeep](docs/operations-automation.md#daily-upkeep) on 
 
 Project on Linux: `/home/user/Projects/personal-codex-router`.
 
-Personal Router shows the configured Codex Pro account (`account-a@example.com`) and its gateway usage, with earned-reset controls. The Free Codex account was retired on October 29; the Claude accounts remain independent. It is separate from the general Management Center and from the unrelated ai-web-assistant checkout.
+Personal Router shows every Codex account the gateway holds and its gateway usage, with earned-reset controls. The Free Codex account was retired on October 29 and a second paid account was added on December 30; the Claude accounts remain independent. It is separate from the general Management Center and from the unrelated ai-web-assistant checkout.
 
 [Codex account access](docs/account-access.md) lets you route Free and paid accounts with a per-account preference, excludes signed-out credentials from routing, offers device-code sign-in on desktop, Mac and phone, and documents scoped deployment.
 
@@ -243,7 +243,7 @@ Personal Router shows the configured Codex Pro account (`account-a@example.com`)
 
 ### Earned reset credits
 
-Click Resets at the bottom of the Codex account card to open its modal. It lists expiry dates, changes Use reset to Confirm on the same control, and includes automatic expiry redemption settings. Only the earliest-expiring available credit can be redeemed; the server also enforces this against a fresh balance. The remaining Codex account retains its saved automatic expiry redemption setting.
+Click Resets at the bottom of the Codex account card to open its modal. It lists expiry dates, changes Use reset to Confirm on the same control, and includes automatic expiry redemption settings. Only the earliest-expiring available credit can be redeemed; the server also enforces this against a fresh balance. Each Codex account keeps its own automatic expiry redemption setting.
 
 The Linux dashboard service checks cached deadlines every ten seconds and attempts the specific credit during its final five minutes. Failed or unconfirmed attempts retry on subsequent ten-second checks until success, expiry, or opt-out; network request time can lengthen the interval. It works with the browser closed. Automatic and manual redemption impose no remaining-allowance threshold. The provider decides whether it can restore allowance and returns its result. Expiry redemption still verifies the earliest available, supported credit against a fresh balance. Credits with unknown expiry or already-expired credits are skipped. Network outages or Linux downtime can prevent redemption; exact timing is best effort. This never purchases credits.
 
@@ -251,7 +251,7 @@ Each account/credit has one durable redemption ID shared by manual and automatic
 
 Validation: 26 focused Python tests passed on Mac and Linux, JavaScript syntax checked, live balances and enabled toggles verified in the browser. All redemption tests used mocked provider responses; no real credit was consumed. Provider request shape follows the upstream Codex backend client's `redeem_request_id` and `credit_id` contract. This direct provider adapter fails closed when fresh eligibility or response shape cannot be verified.
 
-With one configured Codex account, every Codex routing mode uses neutral priority without needing quota observations. There is no Codex fallback account. The roster is whatever accounts the gateway holds, so signing in a second Codex account restores account selection. The overview publishes `gateway.codex_account_count` (currently `1`). Reset credits, fast mode and recorded usage remain available.
+The Codex roster is whatever accounts the gateway holds, and the overview publishes its size as `gateway.codex_account_count`. With two or more, the saved routing mode chooses among them and the others are fallback. With only one, every Codex routing mode uses neutral priority without needing quota observations, and there is no fallback account.
 
 Choose routing from the shared Overview dropdown to apply the same choice to Codex and Claude: round-robin, earliest weekly reset, higher remaining quota, or a preferred email. Split the controls to choose independently per gateway; changing the link setting alone leaves both saved selections intact. Higher remaining quota favours the eligible account with the larger weekly allowance percentage and uses round-robin when percentages match. The controller checks the saved choices every minute. Healthy existing sessions keep their assigned account unless you opt in to **Move all conversations now** after a routing change; that releases both providers' affinity pins for their next request, at most once a minute. In-flight requests finish on their existing account. Moves need the full `install-operations.py --apply`. Scoped installs don't install or update the move helper or its units, so moves keep using what the last full install set up; run a full install whenever the helper or its units change. Without a full install, or on a gateway version moves have not been verified on, routing changes apply immediately as before. See [Claude routing and API contracts](docs/claude-routing.md), [moving conversations](docs/move-conversations-2026-10-17.md), and `docs/routing-selector-2026-09-26.md`.
 
