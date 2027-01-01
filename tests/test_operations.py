@@ -532,6 +532,36 @@ class OperationsTests(unittest.TestCase):
         store.update(self.gateway, self.now + 50)
         self.assertNotEqual(store.view()['items'][0]['id'], first)
 
+    def test_claude_signin_notice_lasts_until_a_later_successful_read(self):
+        # The same email holds a healthy Codex account and a signed-out Claude one.
+        usage = {'key': 'c.json', 'auth_index': 'c', 'provider': 'claude', 'email': CODEX_PAIR[0],
+                 'status': 'ok', 'checked_at': self.stamp, 'windows': [], 'auth_state': 'sign_in_required'}
+        claude = {'key': 'c.json', 'auth_index': 'c', 'email': CODEX_PAIR[0], '_gateway_usage': usage,
+                  'billing': {'renewal_date': '2026-10-08', 'confirmed': True}}
+        self.account['billing'] = {}
+        self.gateway['claude_accounts'] = [claude]
+        store = ops.NoticeStore(self.path / 'notices.json', self.path)
+        def signins():
+            return [r for r in store.view()['items'] if r['kind'] == 'sign_in']
+        store.update(self.gateway, self.now)
+        self.assertEqual({r['message'] for r in store.view()['items']},
+                         {'Claude needs a new sign-in', 'Claude renews today'})
+        first, = signins()
+        # After a restart the reading no longer carries the failed sign-in.
+        usage.pop('auth_state')
+        store = ops.NoticeStore(store.path, self.path)
+        store.update(self.gateway, self.now + 10)
+        self.assertEqual(signins(), [first])
+        usage['checked_at'] = ops.usage_adapters.stamp(self.now + 20)
+        store.update(self.gateway, self.now + 30)
+        self.assertEqual(signins(), [])
+        usage['auth_state'] = 'sign_in_required'
+        store.update(self.gateway, self.now + 40)
+        self.assertNotEqual(signins()[0]['id'], first['id'])
+        claude['disabled'] = True
+        store.update(self.gateway, self.now + 50)
+        self.assertEqual(signins(), [])
+
     def test_free_notice_is_independent_of_signin_and_disabled_preference(self):
         self.account.update(billing={}, auth_state='sign_in_required', windows=[],
                             access_identity='a' * 64, plan_type='free', disabled=False)

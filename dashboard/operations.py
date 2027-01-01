@@ -17,6 +17,7 @@ import claude_warnings
 
 
 OPS = Path('/var/lib/personal-codex-router-ops')
+CLAUDE_SIGNIN = 'signin:claude:'
 NOTICES = Path('/var/lib/personal-codex-router/notifications.json')
 FORECASTS = NOTICES.with_name('allowance-samples.json')
 FORECAST_HORIZON = 3 * 3600
@@ -593,6 +594,27 @@ def release_version(value):
     return tuple(map(int, match.groups())) if match else None
 
 
+def renewal_candidate(key, email, bill, today, prefix='Renews '):
+    bill = bill or {}
+    try:
+        renewal = dt.date.fromisoformat(bill.get('renewal_date'))
+    except (ValueError, TypeError):
+        return {}
+    days = (renewal - today).days
+    if not 0 <= days <= 7:
+        return {}
+    stage = 'review' if days <= 2 else 'upcoming'
+    confirmed = bill.get('confirmed') is True
+    # Compare calendar dates in Santiago, not elapsed 24-hour periods across DST.
+    # Explicit en-GB month names match Intl.DateTimeFormat regardless of server locale.
+    months = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec')
+    date = {0: 'today', 1: 'tomorrow', 2: 'in 2 days'}.get(days,
+            f'{renewal.day} {months[renewal.month - 1]}')
+    return {f'renewal:{key}:{renewal}:{confirmed}:{stage}': {
+        'email': email, 'kind': 'renewal',
+        'message': prefix + date + ('' if confirmed else ' · date unconfirmed')}}
+
+
 def candidates(gateway, now, usage=None, release=None, upgrade=None):
     result = {}
     # Outcomes of scripts/upgrade-gateway.py (upgraded, rolled back, needs a manual upgrade) for a week.
@@ -616,6 +638,7 @@ def candidates(gateway, now, usage=None, release=None, upgrade=None):
     accounts = {a.get('email'): a for a in gateway.get('accounts', [])}
     result.update(exhaustion_candidates(accounts, gateway, now))
     today = dt.datetime.fromtimestamp(now, ZoneInfo('America/Santiago')).date()
+    current = gateway.get('online') is True and fresh(gateway.get('checked_at'), now)
     for email in accounts:
         a = accounts.get(email)
         if not a:
@@ -643,26 +666,16 @@ def candidates(gateway, now, usage=None, release=None, upgrade=None):
                 ('Reset expired unconfirmed · check allowance' if expired else
                  'Reset not confirmed · retrying until expiry' if a['resets'].get('automatic') is True else
                  'Reset not confirmed · check allowance')}
-        bill = a.get('billing') or {}
-        try:
-            renewal = dt.date.fromisoformat(bill.get('renewal_date'))
-        except (ValueError, TypeError):
-            continue
-        if not fresh(gateway.get('checked_at'), now) or gateway.get('online') is not True:
-            continue
-        days = (renewal - today).days
-        if not 0 <= days <= 7:
-            continue
-        stage = 'review' if days <= 2 else 'upcoming'
-        confirmed = bill.get('confirmed') is True
-        # Compare calendar dates in Santiago, not elapsed 24-hour periods across DST.
-        # Explicit en-GB month names match Intl.DateTimeFormat regardless of server locale.
-        months = ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec')
-        date = {0: 'today', 1: 'tomorrow', 2: 'in 2 days'}.get(days,
-                f'{renewal.day} {months[renewal.month - 1]}')
-        message = 'Renews ' + date + ('' if confirmed else ' · date unconfirmed')
-        result[f'renewal:{email}:{renewal}:{confirmed}:{stage}'] = {
-            'email': email, 'kind': 'renewal', 'message': message}
+        if current:
+            result.update(renewal_candidate(email, email, a.get('billing'), today))
+    runtime = gateway.get('claude_accounts') or []
+    for a in runtime if current else ():
+        # Keyed by credential: the same email can also hold a Codex account.
+        email = a.get('email') or a['key']
+        if not a.get('disabled') and claude_health(a, runtime, (), now) == 'sign_in_required':
+            result[CLAUDE_SIGNIN + a['key']] = {'email': email, 'kind': 'sign_in',
+                                                'message': 'Claude needs a new sign-in'}
+        result.update(renewal_candidate(a['key'], email, a.get('billing'), today, 'Claude renews '))
     return result
 
 
@@ -724,7 +737,16 @@ class NoticeStore:
             upgrade = read_json(self.path.parent / 'gateway-upgrade.json')
             wanted = candidates(gateway, now, observed_usage, release, upgrade)
             accounts = {a.get('email'): a for a in gateway.get('accounts', [])}
+            claude = {CLAUDE_SIGNIN + a['key']: a for a in gateway.get('claude_accounts') or []}
             for key, row in self.rows.items():
+                if key.startswith(CLAUDE_SIGNIN):
+                    account = claude.get(key) or {}
+                    read = usage_adapters.epoch((account.get('_gateway_usage') or {}).get('checked_at')) or 0
+                    # A restart forgets the failed read, so only a later successful one proves recovery.
+                    if (gateway.get('online') is True and fresh(gateway.get('checked_at'), now) and key not in wanted
+                            and (not account or account.get('disabled') or read > row['created_at'])):
+                        row['active'] = False
+                    continue
                 if (gateway.get('online') is True and key.startswith(('free:', 'signin:', 'exhausted:'))
                         and ((key == 'exhausted:pool' and len(accounts) <= 1)
                              or (key != 'exhausted:pool' and row['email'] not in accounts))):
