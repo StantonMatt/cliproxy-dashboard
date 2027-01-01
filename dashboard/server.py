@@ -2358,7 +2358,7 @@ class Handler(BaseHTTPRequestHandler):
                 account.update(key=runtime.get('key'), routing_id=runtime.get('routing_id'),
                                routing_enabled=runtime.get('routing_enabled'), routing_draining=runtime.get('routing_draining'),
                                runtime_available=routing_policy.claude_runtime_available(runtime) if runtime else None)
-            usage = (None if params.get('usage') == ['0'] else
+            usage = (None if set(params.get('usage', ())) == {'0'} else
                      usage_summary(start, DB, self.server.state.fast_modes, gateway))
             data = {'generated_at': utcnow(), 'gateway': gateway,
                     'provider_status': provider_status.read_snapshot(),

@@ -82,13 +82,15 @@ class AccountTodayTests(unittest.TestCase):
 
     def test_overview_without_usage_never_reads_the_database(self):
         full = self.overview()
-        with patch.object(app, 'usage_summary', side_effect=AssertionError('read usage')):
-            light = self.overview(extra='&usage=0')
-        self.assertIsNone(light.pop('usage'))
-        for data in (full, light):
-            data.pop('generated_at')
+        full.pop('generated_at')
         full.pop('usage')
-        self.assertEqual(light, full)
+        # A caller and the helper it uses can each add the flag.
+        for extra in ('&usage=0', '&usage=0&usage=0'):
+            with self.subTest(extra), patch.object(app, 'usage_summary', side_effect=AssertionError('read usage')):
+                light = self.overview(extra=extra)
+                light.pop('generated_at')
+                self.assertIsNone(light.pop('usage'))
+                self.assertEqual(light, full)
 
     def test_overview_today_matches_auth_index_and_provider_with_local_hours(self):
         self.create_db()
