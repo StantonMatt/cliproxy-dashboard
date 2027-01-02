@@ -56,6 +56,8 @@ GATEWAY = 'http://127.0.0.1:8317'
 DASHBOARD_HEALTH = 'http://127.0.0.1:8320/api/health'
 KEEP_VERSIONS = 3  # the current version plus two previous ones
 KEEP_BACKUPS = 3
+BACKUP_STATUS = Path('/var/lib/personal-codex-router-ops/backup.json')
+BACKUP_FRESH_HOURS = 8  # the nightly backup runs about five hours before the daily upgrade
 SMOKE_MODELS = {'codex': 'gpt-6.2-astra', 'claude': 'claude-haiku-5-5'}
 # Effective settings that must match the config file on the new process (read via the v8 config).
 SETTINGS = ('server.kv-store.disabled', 'routing.retry.request-retry', 'routing.retry.max-retry-interval',
@@ -582,11 +584,21 @@ def stage_dropin(current, new, base=None):
     log(f'Staged {staged.name} (ignored by systemd until the switch)')
 
 
+def backed_up_recently():
+    try:
+        status = json.loads(BACKUP_STATUS.read_text())
+        age = dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(status['last_success_at'])
+        return status['ok'] is True and dt.timedelta(0) <= age <= dt.timedelta(hours=BACKUP_FRESH_HOURS)
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def backup(new):
-    """The regular verified backup, plus a private copy of config, auth and drop-ins with hashes."""
-    result = run('systemctl', 'start', 'personal-codex-router-backup.service', timeout=600, check=False)
-    if result.returncode:
-        raise StepError('regular router backup failed')
+    """A recent regular verified backup, plus a private copy of config, auth and drop-ins with hashes."""
+    if not backed_up_recently():
+        result = run('systemctl', 'start', 'personal-codex-router-backup.service', timeout=600, check=False)
+        if result.returncode:
+            raise StepError('regular router backup failed')
     target = BACKUPS / f'auto-cutover-{new}-{dt.datetime.now(dt.timezone.utc):%Y%m%dT%H%M%SZ}'
     BACKUPS.mkdir(mode=0o700, exist_ok=True)
     target.mkdir(mode=0o700)

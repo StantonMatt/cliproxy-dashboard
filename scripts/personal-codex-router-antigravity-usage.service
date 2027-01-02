@@ -3,6 +3,9 @@ Description=Read Antigravity usage with Google's official CLI, signed in through
 
 [Service]
 Type=oneshot
+# Keep only problems: systemd's start/stop lines are info, and the script's own output is raised to notice.
+LogLevelMax=notice
+SyslogLevel=notice
 ExecStart=/usr/bin/python3 /opt/personal-codex-router/collect-antigravity-usage.py
 UMask=0027
 TimeoutStartSec=60

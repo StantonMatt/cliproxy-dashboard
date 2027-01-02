@@ -106,6 +106,16 @@ class NormalizationTests(unittest.TestCase):
                        'monthlyLimit': 1000, 'used': 300}, {'monthlyLimit': 0, 'used': 20}):
             self.assertEqual(usage.normalize_xai({'config': config})['windows'], [])
 
+    def test_xai_omitted_percent_is_zero_only_for_a_plan_in_its_period(self):
+        period = {'type': 'USAGE_PERIOD_TYPE_WEEKLY', 'end': usage.stamp(NOW + 1000)}
+        fresh = {'currentPeriod': period, 'isUnifiedBillingUser': True}
+        row, = usage.normalize_xai({'config': fresh})['windows']
+        self.assertEqual((row['label'], row['used_pct'], row['remaining'], row['resets_at']), ('Weekly', 0, 100, NOW + 1000))
+        for config in ({'currentPeriod': period}, {**fresh, 'currentPeriod': {'type': 'weekly'}},
+                       {**fresh, 'creditUsagePercent': 'nan'},
+                       {**fresh, 'productUsage': [{'product': 'GrokBuild', 'usagePercent': 3}]}):
+            self.assertEqual(usage.normalize_xai({'config': config})['windows'], [])
+
     def test_xai_request_is_billing_get_with_mc_headers_and_optional_user(self):
         row = file('xai')
         row['metadata'] = {'oauth': {'sub': 'user-fixture'}}

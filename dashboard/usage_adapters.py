@@ -251,6 +251,11 @@ def normalize_xai(payload):
     period_type = str(period.get('type', '')).lower()
     credit = numeric(get('creditUsagePercent', 'credit_usage_percent'))
     products = get('productUsage', 'product_usage')
+    # xAI omits zero fields: a plan with nothing used yet reports its period but no percentage.
+    if (get('creditUsagePercent', 'credit_usage_percent') is None and not products
+            and 'weekly' in period_type and period.get('end')
+            and get('isUnifiedBillingUser', 'is_unified_billing_user') is True):
+        credit = 0
     weekly = credit is not None or 'weekly' in period_type or bool(products if isinstance(products, list) else [])
     windows = []
     if weekly:

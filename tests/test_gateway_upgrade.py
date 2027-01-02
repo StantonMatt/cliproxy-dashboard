@@ -4,6 +4,7 @@ from contextlib import ExitStack, redirect_stdout
 import hashlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import signal
@@ -142,6 +143,28 @@ class UpgradeDecisionTests(unittest.TestCase):
                 self.assertEqual(upgrade.rollback_plan(retained, '8.1.23')[0], '8.1.12')
         # Even two more recent, non-rejected directories cannot evict the rollback target.
         self.assertNotIn('8.1.12', upgrade.prune_plan(installed, dropins, '8.1.23')[0])
+
+    def test_regular_backup_is_skipped_only_after_a_recent_success(self):
+        now = upgrade.dt.datetime.now(upgrade.dt.timezone.utc)
+        def status(hours, ok=True):
+            return json.dumps({'ok': ok, 'last_success_at': (now - upgrade.dt.timedelta(hours=hours)).isoformat()})
+        for text, recent in ((status(5), True), (status(9), False), (status(5, ok=False), False),
+                             (status(-1), False), ('{}', False), ('broken', False), (None, False)):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for name in ('config', 'auth', 'dropins'):
+                    (root / name).mkdir()
+                if text is not None:
+                    (root / 'backup.json').write_text(text)
+                run = Mock(return_value=SimpleNamespace(returncode=0, stdout=''))
+                with patch.multiple(upgrade, BACKUP_STATUS=root / 'backup.json', BACKUPS=root / 'copies',
+                                    CONFIG=root / 'config/config.yaml', AUTH=root / 'auth',
+                                    DROPINS=root / 'dropins', run=run), redirect_stdout(io.StringIO()):
+                    upgrade.backup('8.1.21')
+                commands = [c.args for c in run.call_args_list]
+                self.assertEqual(('systemctl', 'start', 'personal-codex-router-backup.service') not in commands, recent)
+                # The private copy of config, auth and drop-ins is always taken.
+                self.assertEqual(sum(c[0] == 'cp' for c in commands), 3)
 
     def test_rollback_restores_rewritten_config_on_same_inode_before_restart(self):
         original = b'config-version: 8\n'

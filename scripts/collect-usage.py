@@ -598,5 +598,5 @@ if __name__ == '__main__':
         summary() if args.summary else collect(antigravity=ANTIGRAVITY)
     except Exception as exc:
         # Network errors can include sensitive response bodies; log only the type.
-        print(json.dumps({'error_type': type(exc).__name__}))
+        print(json.dumps({'error_type': type(exc).__name__}), file=sys.stderr)
         raise SystemExit(1)

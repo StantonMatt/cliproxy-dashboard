@@ -4,6 +4,9 @@ After=cliproxyapi.service personal-codex-router-dashboard.service
 
 [Service]
 Type=oneshot
+# Keep only problems: systemd's start/stop lines are info, and the script's own output is raised to notice.
+LogLevelMax=notice
+SyslogLevel=notice
 User=cliproxyapi
 Group=cliproxyapi
 ExecStart=/usr/bin/python3 /opt/personal-codex-router/prefer-earliest-reset.py --apply --all-providers

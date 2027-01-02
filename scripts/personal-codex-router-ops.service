@@ -4,6 +4,9 @@ After=personal-codex-router-dashboard.service
 
 [Service]
 Type=oneshot
+# Keep only problems: systemd's start/stop lines are info, and the script's own output is raised to notice.
+LogLevelMax=notice
+SyslogLevel=notice
 User=root
 Group=cliproxyapi
 ExecStart=/usr/bin/python3 /opt/personal-codex-router/router-ops.py

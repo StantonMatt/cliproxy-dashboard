@@ -3,6 +3,9 @@ Description=Send the current orchestration mode to %i over SSH
 
 [Service]
 Type=oneshot
+# Keep only problems: systemd's start/stop lines are info, and the script's own output is raised to notice.
+LogLevelMax=notice
+SyslogLevel=notice
 ExecStart=/usr/bin/python3 -IB /opt/personal-codex-router/push-orchestration-mode.py %i
 Environment=NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
 NoNewPrivileges=true

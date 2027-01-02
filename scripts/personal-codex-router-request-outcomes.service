@@ -4,6 +4,11 @@ After=cliproxyapi.service
 
 [Service]
 Type=oneshot
+# Keep only problems: systemd's start/stop lines are info, and the script's own output is raised to notice.
+LogLevelMax=notice
+SyslogLevel=notice
+StandardOutput=null
+StandardError=journal
 User=cliproxyapi
 Group=cliproxyapi
 SupplementaryGroups=systemd-journal

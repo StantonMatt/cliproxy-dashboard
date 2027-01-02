@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import threading
 
 spec = importlib.util.spec_from_file_location('usage_collector', Path(__file__).with_name('collect-usage.py'))
@@ -199,5 +200,5 @@ if __name__ == '__main__':
     try:
         print(json.dumps(collect(args.db, since=args.since)))
     except Exception as exc:
-        print(json.dumps({'error_type': type(exc).__name__}))
+        print(json.dumps({'error_type': type(exc).__name__}), file=sys.stderr)
         raise SystemExit(1)

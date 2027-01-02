@@ -42,7 +42,8 @@ desktop was off waits for the next 09:00 rather than switching at boot, possibly
    kernel lifts the hold after 60 seconds even if the upgrader dies; without `nft` the restart goes ahead unheld.
 8. Runs the same tiny Codex and Claude inference probes used after the switch. If either
    fails, it logs the baseline failure and leaves the release staged without rejecting it.
-   Otherwise, it runs the regular `personal-codex-router-backup.service`, then copies config,
+   Otherwise, it runs the regular `personal-codex-router-backup.service` unless that backup
+   last succeeded within eight hours, as the nightly one normally has. It then copies config,
    auth and drop-ins (with `sha256.json` and the effective unit) to
    `/var/lib/cliproxyapi-upgrade-backups/auto-cutover-<version>-<UTC>/`. It keeps the
    last three of these. If `config.yaml` changed during the backup, it stops and retries the
