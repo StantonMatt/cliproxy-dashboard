@@ -187,7 +187,7 @@ any poll already in flight; only a later poll can invalidate it automatically.
 ## Identity, import and access limits
 
 The dashboard service has no outbound network, so it uses the gateway's management
-`/api-call` relay with the fixed device-code and token URLs and request formats
+`/requests/api-call` relay with the fixed device-code and token URLs and request formats
 from CLIProxyAPI v8.0.7.
 Device-token polling treats HTTP 403 and 404 as pending regardless of body,
 matching that version's status-first handling. Other relay responses and management
@@ -209,7 +209,7 @@ fixed HTTPS exchange; it does not add independent JWT signature verification.
 Since upstream v8.0.25 the Codex credential file is the source of truth. Every
 save without creation intent restores all token fields from disk, in memory too
 (`sdk/cliproxy/auth/codex_persist.go:106-125`, `MergeCodexCredentialsFromDisk`
-in `internal/auth/codex/token.go:182-220`). A `PATCH /auth-files/fields` with new
+in `internal/auth/codex/token.go:182-220`). A `PATCH /credentials/fields` with new
 tokens therefore returns 200 and changes nothing. Two real sign-ins were dropped
 this way on 2026-10-16 before this design.
 
@@ -220,7 +220,7 @@ Completion now writes the tokens to disk itself, under the gateway's own lock:
    `auth_index` plus identity, validates the new ID token against a private
    download, and requires a tested gateway build (below).
 2. `dashboard/credential_replace.py`, the only code that touches the auth dir,
-   takes the target from the `/auth-files` listing. The name must match
+   takes the target from the `/credentials` listing. The name must match
    `codex-….json` (a plain basename, no separators or `..`), the listed `path`
    must be present and equal `/var/lib/cliproxyapi/auth/<name>`, and the record
    must explicitly be a file credential (`source: file`, not `runtime_only`). The
@@ -321,18 +321,18 @@ less if completion has less time left), and:
   its timing;
 - (b) re-resolves the identity and requires the listed workspace and plan;
 - (c) runs a runtime-token echo. A one-shot listener on 127.0.0.1 with an
-  ephemeral port and a random 256-bit path receives `/api-call` (`GET`,
-  `Authorization: Bearer $TOKEN$`, `proxy_url: direct`). `/api-call` substitutes
+  ephemeral port and a random 256-bit path receives `/requests/api-call` (`GET`,
+  `Authorization: Bearer $TOKEN$`, `proxy_url: direct`). `/requests/api-call` substitutes
   the **in-memory** token without refreshing Codex (`api_tools.go:255-294,769-778`),
   allows loopback URLs on 8.0.30, and a request-level `direct` proxy outranks
   credential and global proxies (`api_tools.go:837-869`). Only the SHA-256 of
   the received header is compared with that of the new access token; the header
   is never stored or logged. Because the echo itself uses `direct`, a configured
   proxy cannot affect it; only the start preflight checks `proxy-url`. The
-  listener accepts until `/api-call` returns, with a one-second timeout per
+  listener accepts until `/requests/api-call` returns, with a one-second timeout per
   connection, so a stray local connection cannot stall it. If the call fails on
   the dashboard's side, the port stays bound in the background until the
-  gateway's own 60-second `/api-call` timeout (`api_tools.go:24`) has passed,
+  gateway's own 60-second `/requests/api-call` timeout (`api_tools.go:24`) has passed,
   plus five seconds, so another local process cannot bind it and catch a late
   token. That linger is also arranged when a request deadline runs out during the
   echo, before the timeout propagates. An echo call that fails or hits its own

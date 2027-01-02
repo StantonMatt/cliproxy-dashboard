@@ -614,7 +614,7 @@ class UsageCache:
                 entry['last_recovery'] = result
         response = None
         try:
-            response = call('/reset-quota', {'auth_index': key[1]},
+            response = call('/routing/cooldown/reset', {'auth_index': key[1]},
                             episode=episode, episode_started_at=episode['started_at'])
             ok = isinstance(response, dict) and (response.get('status') == 'ok' or response.get('ok') is True)
         except Exception:
@@ -804,7 +804,7 @@ class UsageCache:
         success = False
         rate_limited = False
         try:
-            response = call('/api-call', request_body if request_body is not None else request(file))
+            response = call('/requests/api-call', request_body if request_body is not None else request(file))
             status = response.get('status_code')
             rate_limited = status == 429
             if status == 429 or (type(status) is int and 500 <= status <= 599):

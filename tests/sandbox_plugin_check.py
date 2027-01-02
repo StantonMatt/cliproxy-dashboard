@@ -112,7 +112,7 @@ def main():
                          if '/cliproxy-pluginhost/' in line and '.so' in line})
         assert shadow, 'No content-addressed plugin mapped from private temp'
         assert sudo('readlink', f'/proc/{pid}/ns/mnt') != sudo('readlink', '/proc/1/ns/mnt')
-        req = urllib.request.Request(f'http://127.0.0.1:{port}/v0/management/config',
+        req = urllib.request.Request(f'http://127.0.0.1:{port}/v8/management/config',
                                      headers={'Authorization': 'Bearer sandbox-synthetic-management'})
         while time.monotonic() < deadline:
             try:

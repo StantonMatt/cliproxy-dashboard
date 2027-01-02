@@ -85,7 +85,7 @@ class ResetManager:
                               'Chatgpt-Account-Id': aid}}
         if body is not None:
             request['data'] = json.dumps(body)
-        response = self.api('/api-call', request)
+        response = self.api('/requests/api-call', request)
         if response.get('status_code') != 200:
             raise RuntimeError('Provider request unavailable')
         data = response.get('body')
@@ -146,7 +146,7 @@ class ResetManager:
                 self.save()
 
     def account(self, account_id):
-        matches = [f for f in self.api('/auth-files').get('files', [])
+        matches = [f for f in self.api('/credentials').get('files', [])
                    if f.get('type') == 'codex' and f.get('auth_index') == account_id]
         if len(matches) != 1 or not matches[0].get('email') or (matches[0].get('disabled') and not self.is_paused(matches[0])):
             raise ValueError('Connected account unavailable')
@@ -184,7 +184,7 @@ class ResetManager:
             steps['gateway_reset'] = 'ok'
         else:
             try:
-                result = self.api('/reset-quota', {'auth_index': file['auth_index']})
+                result = self.api('/routing/cooldown/reset', {'auth_index': file['auth_index']})
                 if result.get('status') == 'ok' and result.get('auth_index') == file['auth_index']:
                     steps['gateway_reset'] = 'ok'
             except Exception:
@@ -310,7 +310,7 @@ class ResetManager:
                 with self.lock:
                     attempt = copy.deepcopy(self.state['attempts'][identity])
                 try:
-                    matches = [f for f in self.api('/auth-files').get('files', [])
+                    matches = [f for f in self.api('/credentials').get('files', [])
                                if f.get('type') == 'codex' and f.get('email') == attempt['email']]
                     if len(matches) != 1:
                         raise ValueError('Connected account unavailable')
@@ -333,7 +333,7 @@ class ResetManager:
         if not due:
             return
         try:
-            files = self.api('/auth-files').get('files', [])
+            files = self.api('/credentials').get('files', [])
         except Exception:
             files = []
         for email, cid, expiry in due:

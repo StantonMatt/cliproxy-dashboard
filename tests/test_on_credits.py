@@ -109,9 +109,9 @@ class OnCreditsTests(unittest.TestCase):
             access_identity=account_access.identity(row), windows=['weekly'], resets_at=NOW + 3600, since=NOW))
         current = dict(row, disabled=True)
         def call(path, body=None, method=None):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return {'files': [current.copy()]}
-            self.assertEqual((path, method), ('/auth-files/status', 'PATCH'))
+            self.assertEqual((path, method), ('/credentials/status', 'PATCH'))
             current['disabled'] = body['disabled']
             return {'status': 'ok'}
         with patch.object(availability.time, 'time', return_value=NOW), patch.object(

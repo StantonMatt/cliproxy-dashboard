@@ -82,9 +82,9 @@ def claude_routing(app, directory):
             raise OSError('Synthetic unavailable gateway')
         if path == '/config' and body is None:
             return {'routing': {'strategy': 'round-robin'}}
-        if path == '/auth-files' and body is None:
+        if path == '/credentials' and body is None:
             return {'files': copy.deepcopy(rows)}
-        if path == '/auth-files/fields' and method == 'PATCH':
+        if path == '/credentials/fields' and method == 'PATCH':
             assert set(body) == {'name', 'priority'} and body['priority'] in (0, 100)
             matches = [r for r in rows if r['name'] == body['name']]
             assert len(matches) == 1

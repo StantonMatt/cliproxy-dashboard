@@ -652,7 +652,7 @@ class CatalogTests(unittest.TestCase):
     def test_refresh_cadence_failure_keeps_last_good_and_persists(self):
         self.assertEqual(self.catalog.view('one@example.test')['status'], 'pending')
         self.assertTrue(self.catalog.refresh(self.file, 'acct', 'promax', self.call))
-        self.assertEqual(self.calls[0][0], '/api-call')
+        self.assertEqual(self.calls[0][0], '/requests/api-call')
         self.assertEqual(self.calls[0][2], catalog_module.TIMEOUT)
         view = self.catalog.view('one@example.test')
         self.assertEqual(view['ultrafast_models'], [{'id': 'gpt-6-astra', 'name': 'gpt-6-astra'},

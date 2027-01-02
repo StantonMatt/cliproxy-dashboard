@@ -52,7 +52,7 @@ class Gateway:
                 size = int(self.headers.get('Content-Length', 0))
                 body = json.loads(self.rfile.read(size)) if size else None
                 outer.calls.append((self.command, self.path, body))
-                if self.path.startswith('/v0/management/model-definitions/'):
+                if self.path.startswith('/v8/management/routing/model-definitions/'):
                     return self.reply(200, {'channel': self.path.rsplit('/', 1)[-1],
                                             'models': [{'id': 'fixture-model', 'private': 'not public'}]})
                 if self.path == api_keys.PREFIX:
@@ -119,7 +119,7 @@ class Gateway:
         return '"' + hashlib.sha256(self.config_path.read_bytes()).hexdigest() + '"'
 
     def call(self, path, body=None, method=None, timeout=5, headers=None):
-        target = path if path.startswith('/v8/') else '/v0/management' + path
+        target = path if path.startswith('/v8/') else '/v8/management' + path
         request = Request(f'http://127.0.0.1:{self.server.server_port}' + target,
                           data=json.dumps(body).encode() if body is not None else None,
                           method=method, headers=headers or {})

@@ -74,9 +74,9 @@ class MoveFixture(unittest.TestCase):
         self.gateway_version = TESTED
         self.file_ttl = '1h'
         self.gateway_ttl = '1h'
-        self.reloads = True
+        self.releases = True
+        self.released = []
         self.helper_outcome = 'written'
-        self.helper_value = 'auto'
         self.helper_code = 'synthetic'
         self.writes_result = True
         self.helper_removes = True
@@ -106,17 +106,21 @@ class MoveFixture(unittest.TestCase):
         if self.helper_outcome == 'written':
             value = '1h0m0s' if self.file_ttl == '1h0m1s' else '1h0m1s'
             self.file_ttl = value
-            if self.reloads:
-                self.gateway_ttl = value
-        if self.helper_value != 'auto':
-            value = self.helper_value
+            self.gateway_ttl = value
         # A coarse file clock can match the request's time; the real helper starts long after it.
         self.write_result(info.st_ino, self.helper_outcome, self.helper_code, value,
                           modified_ns=info.st_mtime_ns + 1_000_000)
 
-    def call(self, path, timeout=None):
-        self.assertEqual(path, '/config')
+    def call(self, path, timeout=None, method=None):
         self.assertIsNotNone(timeout)
+        if path == '/credentials':
+            return {'files': [{'auth_index': 'a1'}, {'auth_index': 'b2'}]}
+        if method == 'DELETE':
+            if not self.releases:
+                raise OSError('release failed')
+            self.released.append(path)
+            return {'status': 'ok'}
+        self.assertEqual(path, '/config')
         self.config_calls += 1
         return dashboard.signin.ManagementResponse({'routing': {'session-affinity-ttl': self.gateway_ttl}},
                                                    self.gateway_version)
@@ -410,20 +414,11 @@ class MoveProtocolTests(MoveFixture):
             self.assertEqual(self.move(), {'outcome': 'uncertain', 'code': 'error'})
         self.assertEqual([p.name for p in self.request_dir.iterdir()], ['request'])
 
-    def test_missing_value_and_readback_failures_are_uncertain(self):
-        self.helper_value = None
-        self.assertEqual(self.move(), {'outcome': 'uncertain', 'code': 'reload_not_observed'})
-        self.helper_value = 'auto'
-        self.reloads = False
-        started = self.clock()
-        self.assertEqual(self.move(), {'outcome': 'uncertain', 'code': 'reload_not_observed'})
-        self.assertLessEqual(self.clock() - started, dashboard.MOVE_RESULT_WAIT + dashboard.MOVE_RELOAD_WAIT + 1)
-
-    def test_readback_equal_before_never_reports_moved(self):
-        # An earlier flip to 1h0m1s was written but the gateway never reloaded it.
-        self.file_ttl, self.gateway_ttl, self.reloads = '1h0m1s', '1h', False
-        self.assertEqual(self.move(), {'outcome': 'uncertain', 'code': 'reload_not_observed'})
-        self.assertEqual(self.config_calls, 1, 'an unprovable readback must not be polled')
+    def test_moved_means_the_gateway_released_every_account(self):
+        self.assertEqual(self.move(), {'outcome': 'moved', 'code': 'moved'})
+        self.assertEqual(self.released, ['/routing/session-affinity?auth_index=' + index for index in ('a1', 'b2')])
+        self.releases = False
+        self.assertEqual(self.move(), {'outcome': 'uncertain', 'code': 'release_failed'})
 
     def test_unreadable_ttl_before_writes_nothing(self):
         for call in (Mock(side_effect=OSError('down')),
@@ -434,24 +429,24 @@ class MoveProtocolTests(MoveFixture):
         self.assertEqual(list(self.request_dir.iterdir()), [])
 
     def test_deadline_is_checked_once_before_the_request(self):
-        self.assertEqual(dashboard.MOVE_MIN_SECONDS, 2 * dashboard.MOVE_TTL_READ + dashboard.MOVE_RESULT_WAIT
-                         + dashboard.MOVE_RELOAD_WAIT)
+        self.assertEqual(dashboard.MOVE_MIN_SECONDS, dashboard.MOVE_TTL_READ + dashboard.MOVE_RESULT_WAIT
+                         + dashboard.MOVE_RELEASE_WAIT)
         self.assertEqual(self.move(deadline=self.deadline(dashboard.MOVE_MIN_SECONDS - 0.5)),
                          {'outcome': 'not_moved', 'code': 'no_time'})
         self.assertEqual((self.seen_requests, self.config_calls), ([], 0))
         # A slow TTL read uses up part of the budget; no second check stops the move.
-        def slow(path, timeout=None):
+        def slow(path, timeout=None, method=None):
             if not self.config_calls:
                 self.clock.now += timeout
-            return self.call(path, timeout)
+            return self.call(path, timeout, method)
         deadline = self.deadline(dashboard.MOVE_MIN_SECONDS)
         self.assertEqual(self.move(deadline=deadline, call=slow), {'outcome': 'moved', 'code': 'moved'})
         # Every wait stays inside the request deadline.
         for name, change in (('no helper', lambda: setattr(self.clock, 'on_sleep', None)),
                              ('no result', lambda: setattr(self, 'writes_result', False)),
-                             ('no reload', lambda: setattr(self, 'reloads', False))):
+                             ('no release', lambda: setattr(self, 'releases', False))):
             with self.subTest(name):
-                self.clock.on_sleep, self.writes_result, self.reloads = self.fake_helper, True, True
+                self.clock.on_sleep, self.writes_result, self.releases = self.fake_helper, True, True
                 change()
                 deadline = self.deadline(dashboard.MOVE_MIN_SECONDS)
                 self.assertNotEqual(self.move(deadline=deadline)['outcome'], 'moved')
@@ -469,7 +464,7 @@ class MoveProtocolTests(MoveFixture):
         self.assertEqual((self.seen_requests, list(self.request_dir.iterdir())), ([], []))
         self.assertEqual(self.gateway_ttl, '1h')
         # Moves have their own list: sign-in's, verified without touching affinity, never enables or disables them.
-        self.assertEqual(dashboard.MOVE_TESTED_GATEWAYS, ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12', '8.1.21', '8.1.23'))
+        self.assertEqual(dashboard.MOVE_TESTED_GATEWAYS, ('8.1.12', '8.1.21', '8.1.23'))
         self.gateway_version = '9.9.9'
         with patch.object(dashboard.signin, 'TESTED_GATEWAYS', ('9.9.9',)):
             self.assertEqual(self.move()['code'], 'unavailable')
@@ -481,7 +476,7 @@ class MoveProtocolTests(MoveFixture):
         self.assertEqual(self.move()['outcome'], 'moved')
 
     def test_each_validated_build_can_move(self):
-        for version in ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12', '8.1.21', '8.1.23'):
+        for version in ('8.1.12', '8.1.21', '8.1.23'):
             with self.subTest(version=version):
                 self.gateway_version = version
                 self.assertEqual(self.move()['outcome'], 'moved')
@@ -527,7 +522,7 @@ class MoveAvailabilityTests(MoveFixture):
 
     def fetch(self, state, version=TESTED):
         def api(path, *args, **kwargs):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return {'files': []}
             if version is OSError:
                 raise OSError('down')

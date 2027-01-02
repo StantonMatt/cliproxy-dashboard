@@ -323,7 +323,7 @@ class Experiment:
             if self.proc.poll() is not None:
                 raise RuntimeError('isolated gateway exited')
             try:
-                files = self.mgmt('/auth-files')['files']
+                files = self.mgmt('/credentials')['files']
                 req = urllib.request.Request(f'http://127.0.0.1:{self.port}/v1/models', headers={'Authorization': 'Bearer synthetic-client'})
                 with HTTP.open(req, timeout=2) as response:
                     models = json.load(response)['data']
@@ -336,7 +336,7 @@ class Experiment:
         raise TimeoutError('isolated startup')
 
     def mgmt(self, path, body=None):
-        req = urllib.request.Request(f'http://127.0.0.1:{self.port}/v0/management' + path, data=json.dumps(body).encode() if body is not None else None, method='PATCH' if body is not None else 'GET', headers={'Authorization': 'Bearer synthetic-management', 'Content-Type': 'application/json'})
+        req = urllib.request.Request(f'http://127.0.0.1:{self.port}/v8/management' + path, data=json.dumps(body).encode() if body is not None else None, method='PATCH' if body is not None else 'GET', headers={'Authorization': 'Bearer synthetic-management', 'Content-Type': 'application/json'})
         with HTTP.open(req, timeout=5) as response:
             self.version = response.headers['X-CPA-VERSION']
             assert self.version in ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12'), 'Reassess duplex policy expectations for this version'
@@ -399,14 +399,14 @@ class Experiment:
             self.check(account + '_upstream_connection_reused', len({r['connection'] for r in records[:3]}) == 1 and records[0]['connection'] is not None)
             self.check(account + '_continuation_ids_survive', [r['previous_response_id'] for r in records[1:3]] == [first, second])
         for flag, transport in [(False, 'http'), (True, 'websocket'), (False, 'http')]:
-            self.mgmt('/auth-files/fields', {'name': 'account-A.json', 'websockets': flag})
-            listed = next(f for f in self.mgmt('/auth-files')['files'] if f['name'] == 'account-A.json')
+            self.mgmt('/credentials/fields', {'name': 'account-A.json', 'websockets': flag})
+            listed = next(f for f in self.mgmt('/credentials')['files'] if f['name'] == 'account-A.json')
             disk = json.loads((self.root / 'auth/account-A.json').read_text())
             self.check('scoped_flag_runtime_disk', listed.get('websockets') is flag and disk.get('websockets') is flag)
             observed = self.pair()
             self.check('new_connection_' + transport, len(observed) == 2 and all(r['transport'] == transport and r['tier'] == '<absent>' for r in observed))
             self.check('flag_patch_same_pid', self.proc.poll() is None)
-        self.mgmt('/auth-files/fields', {'name': 'account-A.json', 'websockets': True})
+        self.mgmt('/credentials/fields', {'name': 'account-A.json', 'websockets': True})
         # Toggle the canonical key in place, proving its *behavior* hot-applies
         # on fresh sockets, rather than trusting a generic reload log alone.
         self.cfg['upstream']['codex']['response-steering'] = True
@@ -487,7 +487,7 @@ websocket_connect_timeout_ms = 2000
         sanitized = []
         end = time.monotonic() + 5
         while time.monotonic() < end:
-            raw = self.mgmt('/usage-queue?count=1000')
+            raw = self.mgmt('/observability/usage/queue?count=1000')
             if not isinstance(raw, list):
                 raw = raw.get('records', raw.get('data', []))
             for record in raw:

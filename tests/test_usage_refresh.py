@@ -414,9 +414,9 @@ class RefreshHTTPTests(unittest.TestCase):
         self.calls = []
         self.profile_calls = []
         def call(path, body=None, **kwargs):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return dict(files=copy.deepcopy(self.rows))
-            if path == '/api-call':
+            if path == '/requests/api-call':
                 if body['url'].endswith('/profile'):
                     self.profile_calls.append(body)
                     return dict(status_code=503)

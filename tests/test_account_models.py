@@ -34,7 +34,7 @@ class ModelsTests(unittest.TestCase):
     def test_public_projection_sorted_ids_and_unknown_until_first_fetch(self):
         self.assertIsNone(self.view())
         self.cache.fetch(self.rows[0], self.call)
-        self.call.assert_called_once_with('/auth-files/models?name=a+%2B+account.json')
+        self.call.assert_called_once_with('/credentials/models?name=a+%2B+account.json')
         self.assertEqual(self.view(), dict(count=2, items=[
             dict(id='a-model'), dict(id='z-model', display_name='Zed')]))
         self.assertNotIn('private', json.dumps(self.view()))
@@ -109,7 +109,7 @@ class ModelsTests(unittest.TestCase):
         def call(path, *args, **kwargs):
             if path == '/config':
                 return signin.ManagementResponse({'routing': {}}, '8.0.47')
-            if path.startswith('/auth-files/models?'):
+            if path.startswith('/credentials/models?'):
                 threads.append(threading.get_ident())
                 return self.call(path)
             raise AssertionError('Unexpected route')
@@ -141,7 +141,7 @@ class ModelsTests(unittest.TestCase):
         def call(path, *args, **kwargs):
             if path == '/config':
                 return signin.ManagementResponse({'routing': {}}, '8.0.47')
-            if path.startswith('/auth-files/models?'):
+            if path.startswith('/credentials/models?'):
                 entered.set()
                 release.wait(3)
                 return {'models': []}
@@ -223,7 +223,7 @@ class ModelsTests(unittest.TestCase):
         def native_call(path, *args, **kwargs):
             if path == api_keys.PREFIX:
                 return api_keys.ConfigResponse({'api-keys': {'claude': [group]}}, version='8.0.47')
-            if path == '/model-definitions/claude':
+            if path == '/routing/model-definitions/claude':
                 model_threads.append(threading.get_ident())
                 entered.set()
                 release.wait(3)

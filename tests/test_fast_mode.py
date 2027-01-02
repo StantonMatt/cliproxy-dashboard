@@ -313,7 +313,7 @@ print(json.dumps(report))
             status, value = self.post(body)
             self.assertEqual(status, 200)
             self.assertFalse(value['allowed'])
-            self.assertEqual(api.call_args.args, ('/auth-files',))
+            self.assertEqual(api.call_args.args, ('/credentials',))
             self.assertFalse(json.loads(self.manager.policy_path.read_text())['files']['codex-one.json']['allow_fast'])
             self.assertEqual(json.loads(self.manager.policy_path.read_text())['accounts']['index2']['ultrafast_models'],
                              ['gpt-6.1-sol'])

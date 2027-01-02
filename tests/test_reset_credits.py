@@ -24,12 +24,12 @@ class ResetsTest(unittest.TestCase):
         self.manager = ResetManager(self.api, lambda _: {'chatgpt_account_id':'test-account'}, self.path)
 
     def api(self, path, body=None):
-        if path == '/auth-files':
+        if path == '/credentials':
             return {'files':[self.f]}
-        if path == '/reset-quota':
+        if path == '/routing/cooldown/reset':
             self.gateway_resets.append(body)
             return {'status':'ok', 'auth_index':body['auth_index']}
-        self.assertEqual(path, '/api-call')
+        self.assertEqual(path, '/requests/api-call')
         self.assertEqual(body['auth_index'], 'a')
         if body['url'].endswith('/usage'):
             result = {'rate_limit_reset_credits':{'applicable_available_count':self.applicable},
@@ -104,7 +104,7 @@ class ResetsTest(unittest.TestCase):
     def test_failed_cooldown_clear_does_not_lose_confirmed_redemption(self):
         original = self.manager.api
         def fail_reset(path, body=None):
-            if path == '/reset-quota':raise RuntimeError('SECRET')
+            if path == '/routing/cooldown/reset':raise RuntimeError('SECRET')
             return original(path,body)
         self.manager.api = fail_reset
         result = self.manager.consume('a','credit-one')
@@ -133,11 +133,11 @@ class ResetsTest(unittest.TestCase):
         resets, followups = [], []
         failing = True
         def api(path, body=None):
-            if path == '/reset-quota':
+            if path == '/routing/cooldown/reset':
                 resets.append(body['auth_index'])
                 if failing:raise RuntimeError('PRIVATE_ERROR')
             response = self.api(path, body)
-            if path == '/api-call' and body['url'].endswith('/rate-limit-reset-credits') and self.posts:
+            if path == '/requests/api-call' and body['url'].endswith('/rate-limit-reset-credits') and self.posts:
                 response = {'status_code':200, 'body':{'available_count':0, 'credits':[]}}
             return response
         def after_reset(account_id):
@@ -171,7 +171,7 @@ class ResetsTest(unittest.TestCase):
         now = 1800000000
         self.expiry = now + 50
         def api(path, body=None):
-            if path == '/reset-quota':
+            if path == '/routing/cooldown/reset':
                 self.gateway_resets.append(body)
                 raise RuntimeError('unavailable')
             return self.api(path, body)
@@ -217,7 +217,7 @@ class ResetsTest(unittest.TestCase):
         self.f['unavailable'] = True
         original = self.manager.api
         def rejected(path, body=None):
-            if path == '/api-call':return {'status_code':401,'body':{'error':'private error'}}
+            if path == '/requests/api-call':return {'status_code':401,'body':{'error':'private error'}}
             return original(path,body)
         self.manager.api = rejected
         with self.assertRaises(RuntimeError):self.manager.consume('a','credit-one')

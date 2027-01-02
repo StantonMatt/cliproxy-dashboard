@@ -37,7 +37,7 @@ AUTH = 'https://api.openai.com/auth'
 # tests/gateway_replace_integration.py. Extend only after re-running it; scripts/upgrade-gateway.py
 # runs it on each new release and records passes in account_add.VALIDATED.
 TESTED_GATEWAYS = ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12', '8.1.21', '8.1.23')
-# The gateway's own /api-call timeout (defaultAPICallTimeout, api_tools.go:24), plus margin.
+# The gateway's own /requests/api-call timeout (defaultAPICallTimeout, api_tools.go:24), plus margin.
 ECHO_LINGER_SECONDS = 65
 # Completion's sync, verify and enable after the save; expiry ends as saved_unconfirmed.
 COMPLETE_SECONDS = 120
@@ -79,10 +79,10 @@ def digest(value):
 def runtime_echo(call, auth_index, access_token, linger=ECHO_LINGER_SECONDS, deadline=None):
     """Have the gateway send its in-memory token to a one-shot loopback listener.
 
-    /api-call substitutes $TOKEN$ from memory without refreshing Codex
+    /requests/api-call substitutes $TOKEN$ from memory without refreshing Codex
     (api_tools.go:255-294,769-778). Only a SHA-256 comparison leaves the handler.
     The listener accepts until call() returns. If call() fails, the gateway may
-    still deliver later, so the port stays bound until its /api-call timeout has
+    still deliver later, so the port stays bound until its /requests/api-call timeout has
     passed rather than let another local process bind it and catch the token.
     A failed call, including its own management timeout, reads as no echo; only
     a used-up request deadline propagates, as TimeoutError, once that linger is
@@ -119,7 +119,7 @@ def runtime_echo(call, auth_index, access_token, linger=ECHO_LINGER_SECONDS, dea
 
     try:
         # A request-level "direct" proxy outranks credential and global proxies.
-        call('/api-call', {'auth_index': auth_index, 'method': 'GET', 'proxy_url': 'direct',
+        call('/requests/api-call', {'auth_index': auth_index, 'method': 'GET', 'proxy_url': 'direct',
                            'url': 'http://127.0.0.1:%d/%s' % (listener.server_address[1], nonce),
                            'header': {'Authorization': 'Bearer $TOKEN$'}}, method='POST')
         clean = True
@@ -267,7 +267,7 @@ class SigninManager:
         self.instance = secrets.token_urlsafe(16)
 
     def resolve(self, account_id, identity, call=None):
-        rows = [r for r in (call or self.call)('/auth-files').get('files', [])
+        rows = [r for r in (call or self.call)('/credentials').get('files', [])
                 if r.get('type') == 'codex' and r.get('auth_index') == account_id
                 and access.identity(r) == identity]
         if len(rows) != 1 or not identity:
@@ -275,7 +275,7 @@ class SigninManager:
         return rows[0]
 
     def download(self, record, call=None):
-        saved = (call or self.call)('/auth-files/download?' + urlencode({'name': record['name']}))
+        saved = (call or self.call)('/credentials/download?' + urlencode({'name': record['name']}))
         if not isinstance(saved, dict):
             raise ValueError('Invalid credential')
         return saved
@@ -286,7 +286,8 @@ class SigninManager:
         # The relay must never select an account or substitute its token.
         if '$TOKEN$' in json.dumps(data):
             raise ValueError('Token substitution is forbidden')
-        result = (call or self.call)('/api-call', {'method': 'POST', 'url': url,
+        # Direct: the preflight reads the config file, which a running gateway may not have reloaded.
+        result = (call or self.call)('/requests/api-call', {'method': 'POST', 'url': url, 'proxy_url': 'direct',
             'header': {'Content-Type': 'application/x-www-form-urlencoded' if form else 'application/json',
                        'Accept': 'application/json'},
             'data': urlencode(data) if form else json.dumps(data)}, method='POST')
@@ -402,7 +403,7 @@ class SigninManager:
             disk_identity(self.download(record, call), record)
             step = 'config_failed'
             config = call('/config')
-            if not isinstance(config, dict) or config.get('proxy-url') not in (None, ''):
+            if not isinstance(config, dict) or (config.get('requests') or {}).get('proxy-url') not in (None, ''):
                 raise AccessError('proxy_configured')
             # Fail closed before the user approves a sign-in this build cannot save.
             if not self.tested(config):
@@ -528,7 +529,7 @@ class SigninManager:
                 lock_wait(deadline)
                 for attempt in range(2):
                     checks['repatched'] = attempt > 0
-                    call('/auth-files/fields', dict(expected, name=record['name']), method='PATCH')
+                    call('/credentials/fields', dict(expected, name=record['name']), method='PATCH')
                     current = self.resolve(record['auth_index'], access.identity(record), call)
                     checks['listing'] = access.runtime_matches(current, claims)
                     # The echo itself uses a "direct" proxy, so a configured proxy cannot affect it.

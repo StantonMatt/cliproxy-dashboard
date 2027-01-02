@@ -52,11 +52,11 @@ class SingleCodexTests(unittest.TestCase):
         self.writes = []
 
     def call(self, path, body=None, method=None):
-        if path=='/auth-files':
+        if path=='/credentials':
             return {'files':copy.deepcopy(self.rows)}
         if path=='/config':
             return {'routing':{'strategy':'round-robin'}}
-        self.assertEqual((path,method),('/auth-files/fields','PATCH'))
+        self.assertEqual((path,method),('/credentials/fields','PATCH'))
         self.writes.append(copy.deepcopy(body))
         next(r for r in self.rows if r['name']==body['name']).update(priority=body['priority'])
         return {'status':'ok'}
@@ -356,7 +356,7 @@ class SingleCodexTests(unittest.TestCase):
             def replace(path, *args):
                 nonlocal reads
                 result = self.call(path, *args)
-                if path == '/auth-files':
+                if path == '/credentials':
                     reads += 1
                     if reads == switch_at:
                         result['files'][0]['chatgpt_account_id'] = 'second'

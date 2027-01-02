@@ -43,11 +43,11 @@ class CloneGateway(FakeGateway):
     def call(self, path, body=None, method=None, timeout=None):
         if path == '/config':
             return app.signin.ManagementResponse({'routing': {'strategy': 'round-robin'}}, self.version)
-        if path == '/auth-files/fields' and body['name'] == 'second.json':
+        if path == '/credentials/fields' and body['name'] == 'second.json':
             self.other_rows[0]['priority'] = body['priority']
             return {}
         result = super().call(path, body, method, timeout=timeout)
-        if path == '/auth-files/fields':
+        if path == '/credentials/fields':
             self.row.update(auth_file_row(self.runtime, self.row['name'], self.row['auth_index']))
         return result
 
@@ -245,7 +245,7 @@ class MutationBoundaryTests(unittest.TestCase):
                 reading = threading.Event()
                 original = self.gateway.call
                 def downgrade(path, body=None, method=None, timeout=None):
-                    if path == '/auth-files/status' and not body['disabled']:
+                    if path == '/credentials/status' and not body['disabled']:
                         self.gateway.row['id_token']['plan_type'] = 'free'
                     return original(path, body, method)
                 def pause_readback():
@@ -321,7 +321,7 @@ class MutationBoundaryTests(unittest.TestCase):
 
     def test_claim_refresh_request_holds_controller_flock(self):
         def refresh(path, body=None, method=None, timeout=None):
-            self.assertEqual(path, '/auth-files/refresh?name=' + self.gateway.row['name'])
+            self.assertEqual(path, '/credentials/refresh?name=' + self.gateway.row['name'])
             self.assertEqual(method, 'POST')
             with (self.root / 'controller.lock').open('a') as lock:
                 with self.assertRaises(BlockingIOError):

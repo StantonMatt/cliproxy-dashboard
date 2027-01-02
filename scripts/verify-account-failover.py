@@ -167,10 +167,10 @@ def main(argv=None):
                                                cwd=root, stdout=log, stderr=log,
                                                preexec_fn=drop_privileges)
                     try:
-                        files = lambda: request_json(base, '/v0/management/auth-files', management_key)['files']
+                        files = lambda: request_json(base, '/v8/management/credentials', management_key)['files']
                         entries = wait_for(lambda: files() if len(files()) == 2 else None)
                         ids = {a['email']: a['auth_index'] for a in entries}
-                        queue = lambda: request_json(base, '/v0/management/usage-queue?count=100', management_key)
+                        queue = lambda: request_json(base, '/v8/management/observability/usage/queue?count=100', management_key)
                         session = str(uuid.uuid4())
                         # Establish affinity to the deliberately higher-priority first account.
                         stream(base, api_key, session)

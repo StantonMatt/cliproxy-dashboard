@@ -40,7 +40,7 @@ COLLECTOR_STATUS = Path('/var/lib/personal-codex-router/collector-status.json')
 
 def inventory_snapshot(call=None):
     """Read inventory once; an absent/invalid response is never an empty roster."""
-    value = (call or request)('/auth-files')
+    value = (call or request)('/credentials')
     if not isinstance(value, dict) or not isinstance(value.get('files'), list):
         raise Hold('Gateway inventory is unavailable')
     return copy.deepcopy([r for r in value['files'] if not api_keys.is_api_key_row(r)])
@@ -443,14 +443,14 @@ def choose(overview, now, mode='earliest-weekly-reset', current=None, provider='
 
 
 def request(path, body=None, method=None, base='http://127.0.0.1:8317', timeout=15):
-    req = Request(base + '/v0/management' + path,
+    req = Request(base + '/v8/management' + path,
                   data=json.dumps(body).encode() if body is not None else None,
                   method=method,
                   headers={'Authorization': 'Bearer ' + KEY.read_text().strip(),
                            'Content-Type': 'application/json'})
     with urlopen(req, timeout=timeout) as response:
         result = json.load(response)
-        if path == '/auth-files' and isinstance(result.get('files'), list):
+        if path == '/credentials' and isinstance(result.get('files'), list):
             result['files'] = [r for r in result['files'] if not api_keys.is_api_key_row(r)]
         return result
 
@@ -505,7 +505,7 @@ def set_routing_linked(linked, deadline=None):
 
 def claude_routing_records(call):
     """Require unambiguous management mutation targets for switches and deferred stops."""
-    response = call('/auth-files')
+    response = call('/credentials')
     files = response.get('files') if isinstance(response, dict) else None
     if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
         raise Hold('Gateway inventory is unavailable')
@@ -629,7 +629,7 @@ def finish_drains(call, state_dir=None, now=None):
                         or idle_cutoff(time.time() if now is None else now) != cutoff
                         or drains(state_dir) != pending):
                     continue
-                call('/auth-files/status', {'name': current['name'], 'auth_index': current['auth_index'],
+                call('/credentials/status', {'name': current['name'], 'auth_index': current['auth_index'],
                                             'disabled': True}, 'PATCH')
                 actual = claude_routing_records(call).get(email, {})
                 if (claude_routing_id(actual) != entry['routing_id']
@@ -724,7 +724,7 @@ def apply_plan(plan, call, state_dir, provider='codex', inventory=None):
             if provider == 'claude' and wanted > 0 and (
                     current.get('disabled') is True or current.get('status') == 'disabled'):
                 raise Hold('Claude account was disabled before priority promotion')
-            call('/auth-files/fields', {'name': rows[email]['name'], 'priority': wanted}, 'PATCH')
+            call('/credentials/fields', {'name': rows[email]['name'], 'priority': wanted}, 'PATCH')
             changed.append(email)
             if not runtime_matches(verified_rows(call, provider, rows)[email], {'priority': wanted}):
                 raise Hold('Gateway has not confirmed the requested priority')
@@ -757,7 +757,7 @@ def rollback(call, state_dir):
         write_json(state_dir / 'suspension.json', {'suspended': True})
         for email in emails:
             verified_rows(call, 'codex', rows)
-            call('/auth-files/fields', {'name': rows[email]['name'], 'priority': baseline[email]['priority']}, 'PATCH')
+            call('/credentials/fields', {'name': rows[email]['name'], 'priority': baseline[email]['priority']}, 'PATCH')
         actual = verified_rows(call, 'codex', rows)
         if any(not runtime_matches(actual[email], {'priority': baseline[email]['priority']}) for email in emails):
             raise Hold('Gateway has not confirmed restored priorities')

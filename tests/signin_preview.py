@@ -28,7 +28,7 @@ from fixture_safety import handler, isolate, claude_routing
 
 class PendingGateway(FakeGateway):
     def call(self, path, body=None, method=None, timeout=None):
-        if path == '/api-call':
+        if path == '/requests/api-call':
             if body['url'] == signin.DEVICE_TOKEN and not self.polls:
                 return {'status_code': 403, 'body': {}}
             if (body['url'] == 'https://chatgpt.com/backend-api/wham/usage'

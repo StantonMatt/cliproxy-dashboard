@@ -534,7 +534,7 @@ def collect(db=DB, key_path=KEY, lock_timeout=15, antigravity=None):
             key = key_path.read_text().strip()
             # Reserve a writable transaction before the destructive queue read.
             con.execute('BEGIN IMMEDIATE')
-            req = urllib.request.Request(f'http://127.0.0.1:8317/v0/management/usage-queue?count={QUEUE_LIMIT}',
+            req = urllib.request.Request(f'http://127.0.0.1:8317/v8/management/observability/usage/queue?count={QUEUE_LIMIT}',
                                          headers={'Authorization': 'Bearer ' + key})
             # A crash after the destructive read but before the durable spool
             # must break the idle interval, even if the timer retries promptly.

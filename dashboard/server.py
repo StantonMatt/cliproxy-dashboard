@@ -41,7 +41,7 @@ import fast_mode
 from fast_mode import FastModeManager, forwarded_tier
 from usage_time import timestamp_key
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit, parse_qs
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
@@ -59,24 +59,24 @@ CLAUDE_MUTATION_TIMEOUT = 55
 KEY = Path('/etc/cliproxyapi/dashboard-management-key')
 DB = Path('/var/lib/personal-codex-router/usage.sqlite3')
 PREFERENCE = Path('/var/lib/personal-codex-router-routing/status.json')
-# Builds where a TTL change was verified to replace the selector and release every pin; separate from
+# Builds where a move was verified to release every pin (DELETE /routing/session-affinity, 8.1+); separate from
 # sign-in's TESTED_GATEWAYS, whose check never touches affinity. See docs/move-conversations-2026-10-17.md.
 # scripts/upgrade-gateway.py validates new releases and records them under 'moves' in account_add.VALIDATED.
-MOVE_TESTED_GATEWAYS = ('8.0.30', '8.0.43', '8.0.47', '8.0.79', '8.1.12', '8.1.21', '8.1.23')
+MOVE_TESTED_GATEWAYS = ('8.1.12', '8.1.21', '8.1.23')
 MOVE_REQUEST_DIR = Path('/run/personal-codex-router-move-request')
 MOVE_RESULT = Path('/run/personal-codex-router-move/result.json')
 MOVE_HELPER = Path('/opt/personal-codex-router/move-conversations.py')
 # The path unit starts the helper within milliseconds, and a healthy helper answers in under 2 s.
 MOVE_START_WAIT = 2.0
 MOVE_RESULT_WAIT = 8.0
-MOVE_RELOAD_WAIT = 5.0
+MOVE_RELEASE_WAIT = 5.0
 MOVE_TTL_READ = 2.0
 # At most one helper start per interval: with the first, 5 per 10 s, far below the unit's StartLimitBurst.
 MOVE_START_INTERVAL = 2.0
 # When the dashboard last created a request, on the move's monotonic clock; callers hold ROUTING_SELECTION_LOCK.
 MOVE_THROTTLE = {'created_at': None}
-# One check before the request covers the TTL read, the whole wait and the last reload poll.
-MOVE_MIN_SECONDS = MOVE_TTL_READ + MOVE_RESULT_WAIT + MOVE_RELOAD_WAIT + MOVE_TTL_READ
+# One check before the request covers the TTL read, the whole wait and the releases.
+MOVE_MIN_SECONDS = MOVE_TTL_READ + MOVE_RESULT_WAIT + MOVE_RELEASE_WAIT
 BILLING = Path('/var/lib/personal-codex-router/billing.json')
 LAYOUT = Path('/var/lib/personal-codex-router/layout.json')
 LAYOUT_WRITE_LOCK = threading.Lock()
@@ -713,7 +713,7 @@ def _log_move(outcome, code):
 
 def move_conversations(deadline, call=None, request_dir=None, result_path=None,
                        clock=time.monotonic, sleep=time.sleep):
-    """Ask the root helper to flip the affinity TTL and confirm the hot reload.
+    """Ask the root helper to flip the affinity TTL, then release every account's pins.
 
     Callers hold ROUTING_SELECTION_LOCK and have already checked that every
     requested provider applied its routing change.
@@ -736,8 +736,7 @@ def move_conversations(deadline, call=None, request_dir=None, result_path=None,
     # Only a tested build is known to drop its pins on a TTL change; elsewhere the readback proves nothing.
     if not move_tested(config):
         return move_payload('not_moved', 'unavailable')
-    before = _duration(_affinity_ttl(config))
-    if before is None:
+    if _duration(_affinity_ttl(config)) is None:
         return move_payload('not_moved', 'error')
     # Each request starts the helper, even one it refuses, so a scripted burst must not exhaust its start limit.
     last = MOVE_THROTTLE['created_at']
@@ -794,19 +793,15 @@ def move_conversations(deadline, call=None, request_dir=None, result_path=None,
         return move_payload('not_moved', 'helper_failed')
     if outcome != 'written':
         return move_payload('uncertain', 'error')
-    written = _duration(result.get('value'))
-    if written is None or written == before:
-        # An earlier missed reload can make the old value look like the new one.
-        return move_payload('uncertain', 'reload_not_observed')
-    ends_at = clock() + min(MOVE_RELOAD_WAIT, max(0, remaining()))
-    while clock() < ends_at:
-        try:
-            if _duration(_affinity_ttl(_read_config(call, deadline))) == written:
-                return move_payload('moved', 'moved')
-        except Exception:
-            pass
-        sleep(min(0.1, max(0, ends_at - clock())))
-    return move_payload('uncertain', 'reload_not_observed')
+    # v8 /config shows the file, not the running config, so a readback can't prove the reload.
+    release = RequestDeadline(min(MOVE_RELEASE_WAIT, max(0, remaining())), deadline.clock)
+    try:
+        for row in call('/credentials', timeout=release.timeout(MOVE_RELEASE_WAIT))['files']:
+            call('/routing/session-affinity?' + urlencode({'auth_index': row['auth_index']}),
+                 method='DELETE', timeout=release.timeout(MOVE_RELEASE_WAIT))
+    except Exception:
+        return move_payload('uncertain', 'release_failed')
+    return move_payload('moved', 'moved')
 
 
 def claude_routing_projection(files, checked_at):
@@ -876,7 +871,7 @@ def quota_windows(payload):
 
 
 def api(path, body=None, method=None, timeout=18):
-    target = path if path.startswith('/v8/management/') else '/v0/management' + path
+    target = path if path.startswith('/v8/management/') else '/v8/management' + path
     request = Request('http://127.0.0.1:8317' + target,
                       data=json.dumps(body).encode() if body is not None else None,
                       method=method,
@@ -885,7 +880,7 @@ def api(path, body=None, method=None, timeout=18):
     with urlopen(request, timeout=timeout) as response:
         result = signin.ManagementResponse(account_access.json_object(response.read()),
                                           response.headers.get('X-CPA-VERSION'))
-        if path == '/auth-files' and isinstance(result.get('files'), list):
+        if path == '/credentials' and isinstance(result.get('files'), list):
             result['files'] = [r for r in result['files'] if not api_keys.is_api_key_row(r)]
         return result
 
@@ -1115,7 +1110,7 @@ class GatewayState:
                         or episode.get('started_at') != episode_started_at
                         or entry.get('binding') != usage_adapters.observation_binding(file)):
                     return {'status': 'superseded'}
-                return call('/reset-quota', {'auth_index': auth_index})
+                return call('/routing/cooldown/reset', {'auth_index': auth_index})
 
     def after_claude_reset(self):
         # The redeemer owns A. Never change its snapshot or collection timer.
@@ -1274,7 +1269,7 @@ class GatewayState:
         with deadline.lock(self.lifecycle_lock):
             record = self.signins.resolve(account_id, identity, call)
             if not enabled and record.get('disabled') is not True and not confirmed:
-                files = [f for f in call('/auth-files').get('files', []) if f.get('type') == 'codex']
+                files = [f for f in call('/credentials').get('files', []) if f.get('type') == 'codex']
                 accounts = [fetch_account(f, call=call, cache=self.usage_cache, credit_spending=self.credit_spending) for f in files]
                 for file, account in zip(files, accounts):
                     self.credit_spending.project(file, account)
@@ -1363,13 +1358,13 @@ class GatewayState:
                 if drain or current.get('priority') == routing_policy.DRAIN:
                     # Draining sits below every account; ending a drain returns it to neutral.
                     expected['priority'] = routing_policy.DRAIN if drain else 0
-                    call('/auth-files/fields', {'name': current['name'], 'priority': expected['priority']}, method='PATCH')
+                    call('/credentials/fields', {'name': current['name'], 'priority': expected['priority']}, method='PATCH')
                     if not drain:
                         current = claude_routing_records(call).get(record['email'])
                         if not same_credential(current):
                             raise signin.AccessError('account_changed')
                 if not drain:
-                    call('/auth-files/status', {'name': current['name'], 'auth_index': current['auth_index'],
+                    call('/credentials/status', {'name': current['name'], 'auth_index': current['auth_index'],
                                                'disabled': not enabled}, method='PATCH')
                 actual_rows = claude_routing_records(call)
                 actual = actual_rows.get(record['email'])
@@ -1405,7 +1400,7 @@ class GatewayState:
             raise ValueError('Allowed must be true or false')
         if level is not None and level not in fast_mode.LEVELS:
             raise ValueError('Level must be normal, fast or ultrafast')
-        files = [f for f in api('/auth-files').get('files', []) if f.get('type') == 'codex']
+        files = [f for f in api('/credentials').get('files', []) if f.get('type') == 'codex']
         # Serialize catalog capture and policy publication across POST, refresh and overview.
         with self.lock:
             accounts = self.fast_accounts(files)

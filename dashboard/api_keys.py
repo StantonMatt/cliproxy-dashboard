@@ -47,7 +47,7 @@ class ConfigResponse:
 
 def management_request(path, body=None, method=None, timeout=18, headers=None):
     """Private transport; neither upstream bodies nor exception details escape."""
-    target = path if path.startswith('/v8/management/') or path == PREFIX else '/v0/management' + path
+    target = path if path.startswith('/v8/management/') or path == PREFIX else '/v8/management' + path
     request = Request('http://127.0.0.1:8317' + target,
                       data=json.dumps(body).encode() if body is not None else None,
                       method=method, headers={'Authorization': 'Bearer ' + MANAGEMENT_KEY.read_text().strip(),
@@ -67,7 +67,7 @@ def supported(version):
 
 def model_definitions(channel, call):
     """Load public channel models for the bounded background cache."""
-    models = call('/model-definitions/' + channel).value.get('models')
+    models = call('/routing/model-definitions/' + channel).value.get('models')
     if not isinstance(models, list):
         raise ValueError()
     result = []

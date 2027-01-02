@@ -49,15 +49,15 @@ class ClaudeGatewayCompatibilityTests(unittest.TestCase):
 
     def call(self, path, body=None, method=None):
         self.calls.append((path, body, method))
-        if path == '/auth-files':
+        if path == '/credentials':
             return {'files': copy.deepcopy(self.rows)}
         if path == '/config':
             return {'routing': {'strategy': 'round-robin', 'session-affinity': True}}
-        if path == '/api-call':
+        if path == '/requests/api-call':
             self.assertIn(body['auth_index'], {r['auth_index'] for r in self.codex})
             return {'status_code': 200, 'body': {'plan_type': 'pro', 'rate_limit': {
                 'primary_window': {'used_percent': 10, 'limit_window_seconds': 604800}}}}
-        if path == '/auth-files/fields':
+        if path == '/credentials/fields':
             self.assertEqual(method, 'PATCH')
             next(r for r in self.codex if r['name'] == body['name'])['priority'] = body['priority']
             return {'status': 'ok'}
@@ -93,7 +93,7 @@ class ClaudeGatewayCompatibilityTests(unittest.TestCase):
         original = copy.deepcopy(self.codex)
         def call(path, body=None, method=None):
             if method == 'PATCH':
-                self.assertEqual(path, '/auth-files/fields')
+                self.assertEqual(path, '/credentials/fields')
                 self.assertTrue(body['name'].startswith('claude-'))
                 next(r for r in self.rows if r['name'] == body['name'])['priority'] = body['priority']
                 return {'status': 'ok'}

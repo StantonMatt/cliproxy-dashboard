@@ -151,9 +151,9 @@ def build_state(directory):
     fast.write_json(state.catalog.path, catalog, 0o640)
     state.data.update(online=True, checked_at=fast.stamp(now), routing={'strategy': 'round-robin'})
     def fixture_api(path, body=None, method=None, timeout=None):
-        if path == '/auth-files' and body is None:
+        if path == '/credentials' and body is None:
             return {'files': files}
-        if path == '/auth-files/status' and method == 'PATCH':
+        if path == '/credentials/status' and method == 'PATCH':
             matches = [record for record in files if record['name'] == body['name']
                        and record['auth_index'] == body['auth_index']]
             assert len(matches) == 1 and type(body['disabled']) is bool
@@ -163,7 +163,7 @@ def build_state(directory):
                 account.update(disabled=body['disabled'], active=not body['disabled'],
                                access_state='disabled' if body['disabled'] else 'enabled')
             return {'status': 'ok'}
-        if path == '/api-call' and body.get('url') == 'https://chatgpt.com/backend-api/wham/usage':
+        if path == '/requests/api-call' and body.get('url') == 'https://chatgpt.com/backend-api/wham/usage':
             return {'status_code': 200, 'body': {'rate_limit': {'primary_window': {
                 'used_percent': 20, 'limit_window_seconds': 604800, 'reset_at': now + 400000}}}}
         raise AssertionError('Unmocked management transport forbidden')

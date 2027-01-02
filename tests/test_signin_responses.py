@@ -35,7 +35,7 @@ class ResponseTests(unittest.TestCase):
         remaining = [response]
 
         def call(path, body=None, method=None, timeout=None):
-            if path == '/api-call' and body['url'] == target and remaining:
+            if path == '/requests/api-call' and body['url'] == target and remaining:
                 return remaining.pop()
             return gateway.call(path, body, method)
 
@@ -97,7 +97,7 @@ class ResponseTests(unittest.TestCase):
                     resets.fetch.assert_called_once_with(gateway.row)
 
     def test_management_list_and_download_json_and_http_errors_fail_closed(self):
-        for path in ('/auth-files', '/auth-files/download?name=synthetic.json'):
+        for path in ('/credentials', '/credentials/download?name=synthetic.json'):
             for body in BAD_BODIES:
                 raw = body.encode() if isinstance(body, str) else json.dumps(body).encode()
                 response = Mock()

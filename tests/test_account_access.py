@@ -35,20 +35,20 @@ class AccountAccessTests(unittest.TestCase):
 
     def call(self, path, body=None, method=None):
         self.calls.append((path, body, method))
-        if path == '/auth-files':
+        if path == '/credentials':
             return {'files': copy.deepcopy(self.rows)}
         if path == '/config':
             return {'routing': {}}
-        if path == '/auth-files/status':
+        if path == '/credentials/status':
             self.assertEqual(method, 'PATCH')
             self.assertEqual(body['name'], self.record['name'])
             self.assertEqual(body['auth_index'], self.record['auth_index'])
             self.record['disabled'] = body['disabled']
             return {'status': 'ok'}
-        if path.startswith('/auth-files/refresh?'):
+        if path.startswith('/credentials/refresh?'):
             self.assertEqual(method, 'POST')
             return {'status': 'ok'}
-        if path == '/api-call':
+        if path == '/requests/api-call':
             return {'status_code': 200, 'body': {'plan_type': 'pro', 'rate_limit': {
                 'primary_window': {'used_percent': 30, 'limit_window_seconds': 604800,
                                    'reset_at': 1800000000}}}}
@@ -79,7 +79,7 @@ class AccountAccessTests(unittest.TestCase):
                 state = app.GatewayState(Mock(), Mock(), Mock())
                 self.addCleanup(state.signins.close)
                 def call(path, body=None, method=None):
-                    if path == '/api-call':
+                    if path == '/requests/api-call':
                         return {'status_code': 401 if signed_out else 200,
                                 'body': {'plan_type': 'free'}}
                     return self.call(path, body, method)
@@ -167,7 +167,7 @@ class AccountAccessTests(unittest.TestCase):
             for now in (0, 60, 599, 600):
                 self.access.maybe_refresh(self.record, usage, call, now)
             self.assertEqual(call.call_count, 2)
-            self.assertEqual(call.call_args.args[0], '/auth-files/refresh?name=account.json')
+            self.assertEqual(call.call_args.args[0], '/credentials/refresh?name=account.json')
             self.assertEqual(call.call_args.kwargs, {'method': 'POST'})
             self.access.maybe_refresh(self.record, saved, call, 1200)
             self.access.maybe_refresh(self.record, None, call, 1200)
@@ -265,12 +265,12 @@ class AccountAccessTests(unittest.TestCase):
             state.data['accounts'] = [self.project(self.record)]
             self.calls.clear()
             def call(path, body=None, method=None):
-                if path == '/api-call':
+                if path == '/requests/api-call':
                     return {'status_code': response, 'body': {'plan_type': 'free'}}
                 return self.call(path, body, method)
             with patch.object(app, 'api', side_effect=call), patch.object(app.routing_policy, 'reconcile') as reconcile:
                 state._fetch()
-            refreshes = [p for p, _, _ in self.calls if p.startswith('/auth-files/refresh?')]
+            refreshes = [p for p, _, _ in self.calls if p.startswith('/credentials/refresh?')]
             self.assertEqual(len(refreshes), 0 if response == 401 else 1)
             if response == 401:
                 reconcile.assert_called_once()
@@ -289,7 +289,7 @@ class AccountAccessTests(unittest.TestCase):
                         with state.lock:
                             state.account_updates['a'] = 1
                             state.data['accounts'] = [newer]
-                    if path == '/auth-files' and not listed:
+                    if path == '/credentials' and not listed:
                         return {'files': []}
                     return original(path, body, method)
                 with patch.object(app, 'api', side_effect=call), patch.object(app.routing_policy, 'reconcile'):

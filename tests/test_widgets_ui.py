@@ -357,8 +357,8 @@ cfg.kind='area';RC.time(host,cfg);assert.equal((markup.match(/fill-opacity=".13"
         self.assertNotIn('getElementById', widgets + charts)
         # Read-only data: only the documented GET endpoints, never the management usage queue.
         for source in (charts, widgets):
-            self.assertNotIn('usage-queue', source)
-            self.assertNotIn('/v0/management', source)
+            self.assertNotIn('usage/queue', source)
+            self.assertNotIn('/v8/management', source)
             self.assertNotIn("method:", source)
         self.assertEqual(set(re.findall(r"ctx\.api\('(/api/[a-z]+)'", widgets)),
                          {'/api/series', '/api/breakdown', '/api/heatmap', '/api/retry', '/api/overview'})

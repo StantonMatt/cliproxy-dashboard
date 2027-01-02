@@ -64,11 +64,11 @@ def check_catalog(lab, catalog):
 
     for label in ('A', 'B'):
         for account in ('A', 'B'):
-            lab.management('/auth-files/status', {
+            lab.management('/credentials/status', {
                 'name': f'claude-{account}.json', 'disabled': account != label,
             }, 'PATCH')
         wait_for(lambda: all(row.get('disabled') == (row['name'] != f'claude-{label}.json')
-                            for row in lab.management('/auth-files')['files']
+                            for row in lab.management('/credentials')['files']
                             if row['type'] == 'claude'))
         for model in ('claude-fable-5-2', 'claude-fable-5-1',
                       'claude-opus-5-5', 'claude-haiku-5-5'):

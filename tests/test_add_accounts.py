@@ -67,16 +67,16 @@ class Gateway:
                 size = int(self.headers.get('Content-Length', 0))
                 body = json.loads(self.rfile.read(size)) if size else None
                 outer.calls.append((self.command, self.path, body))
-                if split.path == '/v0/management/config':
+                if split.path == '/v8/management/config':
                     result = {'routing': {}}
-                elif split.path == '/v0/management/auth-files' and self.command == 'GET':
+                elif split.path == '/v8/management/credentials' and self.command == 'GET':
                     outer.lists += 1
                     if outer.on_list:
                         outer.on_list(outer.lists)
                     if not outer.ignore_delete:
                         outer.rows = [r for r in outer.rows if (outer.directory / r['name']).exists()]
                     result = {'files': copy.deepcopy(outer.rows)}
-                elif split.path == '/v0/management/auth-files/models':
+                elif split.path == '/v8/management/credentials/models':
                     result = {'models': outer.runtime_models}
                 elif split.path == '/v8/management/oauth/auth-url':
                     provider = query['provider'][0]
@@ -91,11 +91,11 @@ class Gateway:
                     result = {'status': outer.status, 'error': 'untrusted-gateway-detail'}
                 elif split.path in ('/v8/management/oauth/session', '/v8/management/oauth/callback'):
                     result = {'status': 'ok', 'cancelled': outer.cancelled}
-                elif split.path == '/v0/management/auth-files/status':
+                elif split.path == '/v8/management/credentials/status':
                     if not outer.ignore_patch:
                         outer.rows[0]['disabled'] = body['disabled']
                     result = {'status': 'ok'}
-                elif split.path == '/v0/management/auth-files' and self.command == 'DELETE':
+                elif split.path == '/v8/management/credentials' and self.command == 'DELETE':
                     if outer.before_delete:
                         outer.before_delete()
                     if not outer.ignore_delete:
@@ -118,7 +118,7 @@ class Gateway:
         self.thread.start()
 
     def call(self, path, body=None, method=None, timeout=5):
-        route = path if path.startswith('/v8/management/') else '/v0/management' + path
+        route = path if path.startswith('/v8/management/') else '/v8/management' + path
         request = Request(f'http://127.0.0.1:{self.server.server_port}' + route,
                           data=json.dumps(body).encode() if body is not None else None,
                           method=method, headers={'Content-Type': 'application/json'})
@@ -619,9 +619,9 @@ class AddAccountsTests(unittest.TestCase):
                 self.assertEqual(result, dict(disconnected=True, key='first.json', last_ready=True))
                 self.assertFalse(source.exists())
                 self.assertEqual(self.gateway.rows, [])
-                self.assertIn(('DELETE', '/v0/management/auth-files?name=first.json', None), self.gateway.calls)
-                self.assertEqual(self.gateway.calls[-2][1], '/v0/management/auth-files')
-                self.assertEqual(self.gateway.calls[-1][1], '/v0/management/auth-files/models?name=first.json')
+                self.assertIn(('DELETE', '/v8/management/credentials?name=first.json', None), self.gateway.calls)
+                self.assertEqual(self.gateway.calls[-2][1], '/v8/management/credentials')
+                self.assertEqual(self.gateway.calls[-1][1], '/v8/management/credentials/models?name=first.json')
         self.assertEqual(self.changed.call_count, 5)
 
     def test_non_codex_disconnect_retries_changing_backup_once_then_refuses(self):

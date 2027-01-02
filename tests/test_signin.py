@@ -128,7 +128,7 @@ class SigninTests(unittest.TestCase):
     def test_nonempty_proxy_refuses_without_relay(self):
         self.gateway.proxy = 'http://proxy.invalid'
         self.assertEqual(self.start()['last_outcome']['kind'], 'start_failed')
-        self.assertFalse(any(c[0] == '/api-call' for c in self.gateway.calls))
+        self.assertFalse(any(c[0] == '/requests/api-call' for c in self.gateway.calls))
         self.assert_no_writes()
 
     def test_interval_defaults_and_upstream_alternate_usercode(self):
@@ -207,7 +207,7 @@ class SigninTests(unittest.TestCase):
     def test_missing_saved_account_id_refuses_before_requesting_code(self):
         self.gateway.saved['id_token'] = jwt(**{signin.AUTH: {'chatgpt_plan_type': 'pro'}})
         self.assertEqual(self.start()['last_outcome']['kind'], 'identity_unavailable')
-        self.assertFalse(any(c[0] == '/api-call' for c in self.gateway.calls))
+        self.assertFalse(any(c[0] == '/requests/api-call' for c in self.gateway.calls))
         self.assert_no_writes()
 
     def test_identity_rechecked_after_approval(self):
@@ -236,7 +236,7 @@ class SigninTests(unittest.TestCase):
                 original, replace = self.gateway.call, signin.credential_replace.replace
                 def corrupt(path, body=None, method=None, timeout=None):
                     result = original(path, body, method)
-                    if method == 'PATCH' and path == '/auth-files/fields' and field == 'listing':
+                    if method == 'PATCH' and path == '/credentials/fields' and field == 'listing':
                         self.gateway.row['id_token'] = dict(self.gateway.row['id_token'], plan_type='team')
                     return result
                 def overwrite(*args, **kwargs):
@@ -278,7 +278,7 @@ class SigninTests(unittest.TestCase):
         original = self.gateway.call
         def cancel_on_exchange(path, body=None, method=None, timeout=None):
             response = original(path, body, method)
-            if path == '/api-call' and body['url'] == signin.TOKEN:
+            if path == '/requests/api-call' and body['url'] == signin.TOKEN:
                 with self.assertRaisesRegex(signin.AccessError, 'already_finishing'):
                     self.manager.cancel('account-a', self.gateway.identity, self.session['handle'])
             return response
@@ -348,7 +348,7 @@ class SigninTests(unittest.TestCase):
         original = self.gateway.call
         def slow_poll(path, body=None, method=None, timeout=None):
             result = original(path, body, method)
-            if path == '/api-call' and body['url'] == signin.DEVICE_TOKEN:
+            if path == '/requests/api-call' and body['url'] == signin.DEVICE_TOKEN:
                 self.clock[0] += 901
             return result
         self.manager.call = slow_poll
@@ -511,7 +511,7 @@ class RoutingSwitchTests(unittest.TestCase):
         with patch.object(signin.threading, 'Thread'):
             self.state.start_signin('account-a', self.gateway.identity)
         self.call.side_effect = lambda path, *args, **kwargs: ({'files': [self.gateway.row]}
-            if path == '/auth-files' else {'status': 'ok'})
+            if path == '/credentials' else {'status': 'ok'})
         self.gateway.row['disabled'] = False
         with self.assertRaises(ValueError):
             self.state.set_routing_enabled('account-a', self.gateway.identity, False, True)

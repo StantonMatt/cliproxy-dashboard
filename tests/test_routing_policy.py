@@ -55,8 +55,8 @@ class RoutingTests(unittest.TestCase):
         self.writes=[]
     def api(self,path,body=None,method=None):
         if path=='/config': return {'routing':{'strategy':'round-robin','session-affinity':True}}
-        if path=='/auth-files':return {'files':[auth_file_row(row,row['name'],row['email']) for row in self.rows]}
-        self.assertEqual(path,'/auth-files/fields');self.assertEqual(method,'PATCH')
+        if path=='/credentials':return {'files':[auth_file_row(row,row['name'],row['email']) for row in self.rows]}
+        self.assertEqual(path,'/credentials/fields');self.assertEqual(method,'PATCH')
         self.assertEqual(set(body),{'name','priority'})
         self.writes.append(body.copy())
         next(r for r in self.rows if r['name']==body['name'])['priority']=body['priority']

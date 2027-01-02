@@ -59,7 +59,7 @@ class ReviewRegressionTests(unittest.TestCase):
                 gateway = FakeGateway()
                 self.addCleanup(gateway.close)
                 def downgrade(path, body=None, method=None, timeout=None):
-                    if path == '/auth-files/status':
+                    if path == '/credentials/status':
                         gateway.row['id_token']['plan_type'] = 'free'
                     return gateway.call(path, body, method)
                 with patch.object(app, 'api', side_effect=downgrade), patch.object(self.state, 'signin_changed'):

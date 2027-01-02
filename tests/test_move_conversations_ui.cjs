@@ -383,7 +383,7 @@ function applied(){
       [okResult(row,{outcome:'not_moved',code:'unavailable'}),'move','Saved · conversations not moved',false],
       // A retryable flag from an older server no longer decides anything.
       [okResult(row,{outcome:'not_moved',code:'helper_refused',retryable:false}),'move','Saved · conversations not moved',true],
-      ...['helper_timeout','reload_not_observed','error'].map(code=>[okResult(row,{outcome:'uncertain',code}),'move','Saved · move not confirmed',true])];
+      ...['helper_timeout','release_failed','error'].map(code=>[okResult(row,{outcome:'uncertain',code}),'move','Saved · move not confirmed',true])];
     for(const [result,choice,feedback,retry] of outcomes){
       await reset(row);open(row);respond=async()=>result;
       await context.routingChoiceApply(row,choice);

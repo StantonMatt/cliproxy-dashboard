@@ -109,9 +109,9 @@ def set_disabled_verified(record, disabled, call):
     key = identity(record)
     if key is None:
         raise ValueError('Account identity unavailable')
-    call('/auth-files/status', {'name': record['name'], 'auth_index': record['auth_index'],
+    call('/credentials/status', {'name': record['name'], 'auth_index': record['auth_index'],
                                'disabled': disabled}, method='PATCH')
-    matches = [r for r in call('/auth-files').get('files', [])
+    matches = [r for r in call('/credentials').get('files', [])
                if r.get('type') == 'codex' and identity(r) == key]
     if len(matches) != 1 or not runtime_matches(matches[0], {'disabled': disabled}):
         raise ValueError('Account status readback did not match')
@@ -121,7 +121,7 @@ def set_disabled_verified(record, disabled, call):
 def enable_after_signin(record, call, can_enable=lambda: True):
     """Sign-in hook: caller holds both locks through the final enable check."""
     key = identity(record)
-    matches = [r for r in call('/auth-files').get('files', [])
+    matches = [r for r in call('/credentials').get('files', [])
                if r.get('type') == 'codex' and key is not None and identity(r) == key]
     if len(matches) != 1:
         raise ValueError('Verified account claim required')
@@ -170,7 +170,7 @@ class AccountAccess:
         try:
             from routing_policy import controller_flock
             with controller_flock():
-                call('/auth-files/refresh?' + urlencode({'name': record['name']}), {}, method='POST')
+                call('/credentials/refresh?' + urlencode({'name': record['name']}), {}, method='POST')
         except Exception:
             pass  # The next poll still derives access only from the list claim.
 

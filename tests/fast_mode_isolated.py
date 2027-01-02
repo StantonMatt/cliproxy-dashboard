@@ -226,7 +226,7 @@ if __name__=='__main__':
                 if time.monotonic()>deadline: raise
                 time.sleep(.1)
         run_case('plugin-disabled-baseline','A','fast','priority')
-        with HTTP.open(urllib.request.Request(f'http://127.0.0.1:{port}/v0/management/config',
+        with HTTP.open(urllib.request.Request(f'http://127.0.0.1:{port}/v8/management/config',
                 headers={'Authorization':'Bearer spike-management-dummy'}),timeout=5) as response:
             version=response.headers['X-CPA-VERSION']
         assert version in ('8.0.30','8.0.43','8.0.47','8.0.79','8.1.12'), 'Reassess duplex policy expectations for this version'

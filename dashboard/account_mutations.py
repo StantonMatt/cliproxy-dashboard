@@ -110,8 +110,8 @@ def confirm_removed(call, key, auth_index, source, deadline):
     # The watcher processes local removals asynchronously. An absent disk file alone
     # says nothing about runtime routing; check both inventory and the model registry.
     for attempt in range(10):
-        rows = call('/auth-files').get('files', [])
-        models = call('/auth-files/models?' + urlencode({'name': key})).get('models')
+        rows = call('/credentials').get('files', [])
+        models = call('/credentials/models?' + urlencode({'name': key})).get('models')
         if (not os.path.lexists(source) and isinstance(models, list) and not models
                 and not any(r.get('name') == key or r.get('auth_index') == auth_index
                             or r.get('path') == source for r in rows)):
@@ -124,7 +124,7 @@ def confirm_removed(call, key, auth_index, source, deadline):
 def remove_managed(call, record):
     """Other providers have no shared writer lock; retry an unstable backup once."""
     for attempt in range(2):
-        current = resolve(call('/auth-files').get('files', []), record['name'], record['auth_index'])
+        current = resolve(call('/credentials').get('files', []), record['name'], record['auth_index'])
         if binding(record) != binding(current):
             raise AccountError('account_changed', 'The account changed. Refresh and try again.', 409)
         try:
@@ -149,7 +149,7 @@ def remove_managed(call, record):
                 'The gateway credential cannot be safely disconnected. Refresh before retrying.', 409) from None
         # A gateway refresh can still land between this check and DELETE. Filenames
         # bind the identity, but restoring the backup may then need a new sign-in.
-        call('/auth-files?' + urlencode({'name': current['name']}), method='DELETE')
+        call('/credentials?' + urlencode({'name': current['name']}), method='DELETE')
         return source
 
 
@@ -161,7 +161,7 @@ class AccountMutations:
         deadline = deadline or RequestDeadline()
         call = deadline.wrap(self.call)
         with deadline.lock(self.lock):
-            rows = call('/auth-files').get('files', [])
+            rows = call('/credentials').get('files', [])
             record = resolve(rows, key, auth_index)
             if disconnect:
                 confirm_disconnect(record, confirm_text)
@@ -172,7 +172,7 @@ class AccountMutations:
                 raise AccountError('invalid_provider', 'Use the existing provider routing control.')
             with routing_policy.controller_flock(timeout=deadline.timeout(LOCK_WAIT_SECONDS),
                                                   state_dir=routing_policy.state_path(provider)):
-                rows = call('/auth-files').get('files', [])
+                rows = call('/credentials').get('files', [])
                 current = resolve(rows, key, auth_index)
                 if binding(record) != binding(current):
                     raise AccountError('account_changed', 'The account changed. Refresh and try again.', 409)
@@ -187,7 +187,7 @@ class AccountMutations:
                         signature = credential_replace.fingerprint(os.stat(source, follow_symlinks=False))
                         # Bracket the fresh identity read with disk stamps. The second
                         # check, backup and unlink all happen under the gateway file lock.
-                        latest = resolve(call('/auth-files').get('files', []), key, auth_index)
+                        latest = resolve(call('/credentials').get('files', []), key, auth_index)
                         if binding(current) != binding(latest):
                             raise AccountError('account_changed', 'The account changed. Refresh and try again.', 409)
                         try:
@@ -200,8 +200,8 @@ class AccountMutations:
                     confirm_removed(call, key, auth_index, source, deadline)
                     result = dict(disconnected=True, key=key, last_ready=last_ready)
                 else:
-                    call('/auth-files/status', {'name': key, 'auth_index': auth_index, 'disabled': not enabled}, method='PATCH')
-                    actual = resolve(call('/auth-files').get('files', []), key, auth_index)
+                    call('/credentials/status', {'name': key, 'auth_index': auth_index, 'disabled': not enabled}, method='PATCH')
+                    actual = resolve(call('/credentials').get('files', []), key, auth_index)
                     if binding(current) != binding(actual) or not account_access.runtime_matches(actual, {'disabled': not enabled}):
                         raise AccountError('unconfirmed', 'The routing change could not be confirmed.', 503)
                     result = dict(key=key, enabled=enabled)

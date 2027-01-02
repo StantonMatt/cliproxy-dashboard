@@ -77,7 +77,7 @@ class CodexBillingTests(unittest.TestCase):
         self.assertNotIn('PRIVATE-IGNORE', self.path.read_text())
         self.assertNotIn('workspace-a', json.dumps(public['billing']))
         path, body = self.call.call_args.args
-        self.assertEqual(path, '/api-call')
+        self.assertEqual(path, '/requests/api-call')
         self.assertEqual(body, dict(auth_index='a', method='GET', url=subscriptions.CHATGPT_BILLING,
                                    header=subscriptions.codex_headers('workspace-a')))
 

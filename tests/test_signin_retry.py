@@ -67,7 +67,7 @@ class SigninCompletionTests(unittest.TestCase):
         self.clock[0] += 60
 
     def device_calls(self, since=0):
-        return [c for c in self.gateway.calls[since:] if c[0] == '/api-call'
+        return [c for c in self.gateway.calls[since:] if c[0] == '/requests/api-call'
                 and c[1]['url'].startswith('https://auth.openai.com')]
 
     def thread(self, action):
@@ -160,7 +160,7 @@ class SigninCompletionTests(unittest.TestCase):
             if routing_change:
                 # An explicit routing change lands first and supersedes the sign-in's enable.
                 self.manager.suppress_enable('account-a')
-                self.gateway.call('/auth-files/status', {'name': NAME, 'auth_index': 'account-a', 'disabled': False},
+                self.gateway.call('/credentials/status', {'name': NAME, 'auth_index': 'account-a', 'disabled': False},
                                   method='PATCH')
             else:
                 real(record, call, can_enable)
@@ -193,7 +193,7 @@ class SigninCompletionTests(unittest.TestCase):
         real = signin.access.enable_after_signin
         def enable(record, call, can_enable):
             def listing_timeout(path, *args, **kwargs):
-                self.assertEqual(path, '/auth-files')
+                self.assertEqual(path, '/credentials')
                 raise TimeoutError('synthetic initial enable listing timeout')
             return real(record, listing_timeout, can_enable)
         with patch.object(signin.access, 'enable_after_signin', side_effect=enable):
@@ -261,7 +261,7 @@ class SigninCompletionTests(unittest.TestCase):
         calls = len(self.gateway.calls)
         self.manager.run(session)
         self.assertEqual(self.outcome(), {'kind': 'signed_in', 'at': ANY, 'enabled': True})
-        patched = next(i for i, c in enumerate(self.gateway.calls) if c[0] == '/auth-files/fields')
+        patched = next(i for i, c in enumerate(self.gateway.calls) if c[0] == '/credentials/fields')
         self.assertFalse(any(c[0] == '/config' for c in self.gateway.calls[patched:]))
         self.assertGreater(patched, calls)
 
@@ -550,8 +550,8 @@ class SigninCompletionTests(unittest.TestCase):
         cases = {
             'proxy_configured': lambda: setattr(self.gateway, 'proxy', 'http://127.0.0.1:9'),
             'config_failed': lambda: fail(lambda path, body: path == '/config'),
-            'download_failed': lambda: fail(lambda path, body: path.startswith('/auth-files/download')),
-            'usercode_failed': lambda: fail(lambda path, body: path == '/api-call' and body['url'] == signin.USERCODE,
+            'download_failed': lambda: fail(lambda path, body: path.startswith('/credentials/download')),
+            'usercode_failed': lambda: fail(lambda path, body: path == '/requests/api-call' and body['url'] == signin.USERCODE,
                                             {'status_code': 500, 'body': '{}'}),
         }
         for reason, change in cases.items():

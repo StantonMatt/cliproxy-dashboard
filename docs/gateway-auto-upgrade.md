@@ -83,7 +83,7 @@ The hardcoded lists (`TESTED_GATEWAYS` in `dashboard/signin.py`, `MOVE_TESTED_GA
 - **Sign-in:** `tests/gateway_replace_integration.py --assume-tested` (50 randomized replacements,
   12 in-flight refresh races, the next-refresh, idle Pro→Free and restart checks).
 - **Moves:** `tests/gateway_upgrade_isolated.py --moves-only`: pin a Codex and a Claude session, change
-  the TTL in place, and require `cache miss, new binding` on the next request.
+  the TTL in place, release each account's pins, and require `cache miss, new binding` on the next request.
 
 Both run against the exact binary on loopback with synthetic credentials and mock upstreams, never
 the live gateway, its config or its accounts. They are installed under
@@ -204,3 +204,11 @@ and binary hashes were rerun here on 2026-12-12 with the same results; the upgra
 deployment to 8.1.23 on 2026-12-12 at 12:15 -03 through a one-off `--version 8.1.23 --min-age-hours 0` run;
 the smoke test passed and the nightly run confirmed it current on 2026-12-13. The separate
 fast-mode and Codex WebSocket harnesses were not rerun for 8.1.23.
+
+## 8.2 removes the v0 management API (2027-01-02)
+
+[8.2.0](https://github.com/router-for-me/CLIProxyAPI/pull/9463) returns 404 for the built-in
+`/v0/management` routes the dashboard, collector and upgrader used, so its switch failed the smoke
+test (`management did not answer within 60 s`) and rolled back to 8.1.44 on its own. Everything now
+uses `/v8/management`, which 8.1 also serves. 8.2.0 stays rejected; the next release is tried as
+usual. 8.1.44 and 8.2.1 both pass the sign-in and move gates with synthetic accounts.

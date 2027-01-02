@@ -1,12 +1,15 @@
 # Move conversations (2026-10-17)
 
-CLIProxyAPI 8.0.30 does not expose an affinity-clear endpoint. The dashboard’s
-opt-in “Move all conversations now” action therefore changes the parsed value
+The dashboard’s opt-in “Move all conversations now” action predates the
+gateway’s affinity-release endpoint (8.1+), so it first changes the parsed value
 of `routing.session-affinity-ttl`. A new duration makes the gateway replace its
 selector, which releases every Codex and Claude binding at once: the move
 always covers all providers, whichever routing row asked for it. Idle
 conversations pick an account on their next request; in-flight requests finish
 on the account they already selected. Cooldowns survive the replacement.
+The dashboard then calls `DELETE /v8/management/routing/session-affinity` for
+each account, which proves the release: gateway 8.2 removed the v0 config
+endpoint, and `/v8/management/config` shows the file, not the running config.
 
 ## TTL values
 
@@ -79,8 +82,8 @@ The dashboard accepts a result only if `request_inode` is its request’s inode,
 the result file’s modification time is later than the request’s creation, and
 `at` is no earlier than it. tmpfs can reuse a consumed request’s inode, so the
 time checks keep an older result from matching a newer request. The dashboard
-waits up to 8 s for a matching result, then confirms the reload through the
-authenticated loopback management readback. It never retries automatically.
+waits up to 8 s for a matching result, then releases every account’s pins
+through the loopback management API. It never retries automatically.
 The helper doesn’t inspect the gateway process.
 
 Whatever happens during the wait, including an exception, the dashboard then
@@ -110,7 +113,7 @@ The move runs only after every requested provider applied its selection: HTTP
 
 | Outcome | Code | Meaning |
 |---|---|---|
-| `moved` | `moved` | The gateway reported the new TTL. |
+| `moved` | `moved` | The gateway confirmed the release for every account. |
 | `not_moved` | `not_applied` | The routing change was not active: held, pending, failed or in neutral fallback. |
 | `not_moved` | `unavailable` | The request directory or the helper is missing, or the gateway version is untested. |
 | `not_moved` | `no_time` | The request deadline can’t cover the TTL read and the whole wait. |
@@ -121,7 +124,7 @@ The move runs only after every requested provider applied its selection: HTTP
 | `not_moved` | `helper_refused` | The helper refused for another reason. |
 | `not_moved` | `helper_failed` | The helper failed before writing anything; for `consume_failed`, only once the dashboard removed its own request. |
 | `uncertain` | `helper_timeout` | The helper took the request but no matching result arrived. |
-| `uncertain` | `reload_not_observed` | The gateway didn’t report the written TTL in time, or the written value matched the old one. |
+| `uncertain` | `release_failed` | The helper wrote the TTL, but the gateway didn’t confirm the release for every account within 5 s. |
 | `uncertain` | `error` | The helper reported `uncertain` or an unknown outcome; it reported `consume_failed` and the dashboard didn’t remove the request itself; it refused or failed while the dashboard’s request stayed and couldn’t be removed; or a step failed after the request existed and the dashboard couldn’t confirm it withdrew it. |
 
 The helper’s own outcome and code go to the dashboard’s journal as one JSON line
@@ -149,8 +152,8 @@ well below the service’s `StartLimitBurst=30` even for a scripted loop. It
 only paces helper starts: a refused move holds back the next one by 2 s at
 most, never by the helper’s minute. A stored time in the future, after a clock step, counts
 as stale. Before creating a request the dashboard checks once that the request
-deadline still covers the TTL read, the 8 s result wait, the 5 s reload
-wait and a last TTL read (17 s in all, inside the 45 s request deadline);
+deadline still covers the TTL read, the 8 s result wait and the 5 s for the
+releases (15 s in all, inside the 45 s request deadline);
 every wait is also bounded by the deadline. `TimeoutStartSec=10` covers
 the sub-second run; the helper defers `SIGTERM` until it has written its
 result, so a timeout can’t cut the write short, and `TimeoutStopSec=5` bounds a
@@ -356,10 +359,10 @@ layout no longer shifts. It offers the same choices and sends the same requests.
 ## Gateway upgrades
 
 Moves are disabled on any gateway version not in `MOVE_TESTED_GATEWAYS`
-(`dashboard/server.py`), 8.0.30, 8.0.43, 8.0.47, 8.0.79, 8.1.12, 8.1.21 and 8.1.23 in this checkout,
-or under `moves` in `/var/lib/personal-codex-router/validated-gateways.json`, because on another build the
-TTL readback could report `moved` even if the gateway didn’t release its pins.
-Legacy 8.0.7 is unverified for moves and would disable them. The
+(`dashboard/server.py`), 8.1.12, 8.1.21 and 8.1.23 in this checkout,
+or under `moves` in `/var/lib/personal-codex-router/validated-gateways.json`, because on another build a
+move could report `moved` even if the gateway didn’t release its pins. 8.0.x has no
+release endpoint, so moves are off there. The
 [daily upgrade](gateway-auto-upgrade.md) keeps the previous version for rollback. The
 list is separate from sign-in’s `TESTED_GATEWAYS` in `dashboard/signin.py`:
 sign-in’s check verifies credential persistence and never touches affinity, so
@@ -368,15 +371,15 @@ adding a version there must not enable moves.
 The [automatic upgrader](gateway-auto-upgrade.md#dashboard-validation) runs step 2 below
 (`tests/gateway_upgrade_isolated.py --moves-only`) on each new release and records it in that file
 when it passes. Before adding a version to the hardcoded list by hand, verify that on that build a
-TTL change replaces the selector and so releases every pin:
+move releases every pin:
 
 1. Re-check the upstream source: the normalized routing state in
    `service_config.go` and the inode watch behavior in
    `internal/watcher/events.go`.
 2. Run that build in isolation: on loopback, with fake credentials and a mock
    upstream, never the live gateway or its config. Pin a session with a
-   request, flip the TTL in its config in place, send the next request in that
-   session, and confirm the log shows `cache miss, new binding`.
+   request, flip the TTL in its config in place, call the release endpoint for each
+   account, send the next request in that session, and confirm the log shows `cache miss, new binding`.
 
 `tests/sandbox_move_check.py` doesn’t prove this. It runs the helper under its
 production unit’s sandbox against a lab config, with a fake gateway that only

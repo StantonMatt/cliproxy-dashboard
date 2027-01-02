@@ -179,7 +179,7 @@ class AddManager:
             config = call('/config')
             if not gateway_compat(getattr(config, 'version', None))['supported']:
                 raise AccountError('unsupported_gateway', 'Account sign-in is unavailable on this gateway version.', 409)
-            before = call('/auth-files').get('files', [])
+            before = call('/credentials').get('files', [])
             response, auto_callback = self._start_gateway(provider, call, is_webui)
             state = response.get('state')
             # Retain only the minimum server-owned state; never echo gateway errors.
@@ -239,7 +239,7 @@ class AddManager:
                 result = {'state': 'ok', 'message': 'Sign-in completed. Refresh the account inventory.'}
                 row = None
                 try:
-                    rows = call('/auth-files').get('files', [])
+                    rows = call('/credentials').get('files', [])
                     candidates = [r for r in rows if r.get('type') == session['provider'] and r.get('name')
                                   and session['before'].get(r['name']) != fingerprint(r)]
                     if len(candidates) == 1:

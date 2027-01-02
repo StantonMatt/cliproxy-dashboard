@@ -1,7 +1,7 @@
 # Header usage and Claude subscriptions
 
 The dashboard reads `quota.observed_at` and `quota.signals` from its normal
-loopback `GET /v0/management/auth-files` inventory. The parser follows upstream
+loopback `GET /v8/management/credentials` inventory. The parser follows upstream
 CLIProxyAPI v8.0.47's `sdk/cliproxy/auth/quota_signals.go` and management
 `auth_files.go`: Claude unified 5h/7d utilization/status/reset headers and Codex
 primary/secondary percentages, window lengths and absolute/relative resets.
@@ -91,7 +91,7 @@ separate endpoint budgets; a blocked or failed profile does not prevent an
 otherwise permitted usage read. A successful profile event marks usage due once,
 without bypassing its provider deadline. Manual refresh availability is the earliest of the profile
 and usage budgets, so a usage rate limit does not block a permitted profile retry.
-Profile requests use `/api-call` with
+Profile requests use `/requests/api-call` with
 `$TOKEN$`, `https://api.anthropic.com/api/oauth/profile` and
 `anthropic-beta: oauth-2025-04-20`; never B's watch setup-token. The primary watch
 collector's idle success schedule is also daily plus jitter; its existing
@@ -151,7 +151,7 @@ Hosted invoice URLs are discarded; links always use
 
 Automatic recovery uses `UsageCache.recover` and `GatewayState.reset_cooldown`.
 It reserves at most one attempt per observed cooldown episode before calling
-`POST /v0/management/reset-quota` with the auth index through the existing
+`POST /v8/management/routing/cooldown/reset` with the auth index through the existing
 loopback `api()` helper. Every reported Claude primary window must have positive,
 non-rejected, valid readings measured strictly after episode start (weekly is
 required; 5-hour is optional). Codex requires both slots, or a

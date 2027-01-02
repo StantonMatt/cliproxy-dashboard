@@ -127,7 +127,7 @@ class AccountDeadlineTests(unittest.TestCase):
         self.assertEqual(self.timeouts, [18, 18, 9])
         self.assertEqual(self.now[0], 45)
         self.assertEqual([path for path, _, _ in self.gateway.calls],
-                         ['/auth-files', '/auth-files/download?' + urlencode({'name': self.gateway.row['name']}), '/config'])
+                         ['/credentials', '/credentials/download?' + urlencode({'name': self.gateway.row['name']}), '/config'])
         self.assertFalse(self.manager.sessions)
         self.assertEqual(self.manager.view('account-a', self.gateway.identity)['last_outcome']['kind'], 'start_failed')
         self.manager.run.assert_not_called()
@@ -194,7 +194,7 @@ class AccountDeadlineTests(unittest.TestCase):
         deadline = self.deadline(0)
         call = Mock()
         with self.assertRaises(TimeoutError):
-            deadline.wrap(call)('/auth-files/status', {}, method='PATCH')
+            deadline.wrap(call)('/credentials/status', {}, method='PATCH')
         call.assert_not_called()
 
 

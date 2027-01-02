@@ -192,7 +192,7 @@ class Lab:
                                      cwd=self.root, env=env, stdout=self.log, stderr=self.log)
         print(f'Isolated gateway PID {self.proc.pid}, port {self.port}; mock port {self.mock.server_port}', flush=True)
         self.evidence.update(gateway_pid=self.proc.pid, gateway_port=self.port, mock_port=self.mock.server_port)
-        wait_for(lambda: len(self.management('/auth-files').get('files', [])) == 4)
+        wait_for(lambda: len(self.management('/credentials').get('files', [])) == 4)
         # Auth files are listed before their clients register models; /v1 calls 400 until then.
         wait_for(lambda: set(DEFAULT_MODEL.values()) <= {m['id'] for m in self.request('/v1/models')['data']})
         self.evidence['version'] = self.version
@@ -206,7 +206,7 @@ class Lab:
             return json.load(response)
 
     def management(self, path, body=None, method=None):
-        return self.request('/v0/management' + path, body, MANAGEMENT_KEY, method)
+        return self.request('/v8/management' + path, body, MANAGEMENT_KEY, method)
 
     def check(self, name, passed, **detail):
         self.evidence['checks'].append({'name': name, 'passed': bool(passed), **detail})
@@ -236,7 +236,8 @@ class Lab:
 
     def run(self):
         cfg = self.management('/config')
-        self.check('nested retry policy consumed', cfg['request-retry'] == 5 and cfg['max-retry-interval'] == 45)
+        self.check('nested retry policy consumed', cfg['routing']['retry']['request-retry'] == 5
+                   and cfg['routing']['retry']['max-retry-interval'] == 45)
         if self.version == '8.0.47':
             # Startup tolerates the future key, but strict persistence rejects it.
             for provider in ('codex', 'claude'):
@@ -298,12 +299,12 @@ class Lab:
                                and followup[0]['account'] == attempts[-1]['account'])
                 finally:
                     self.mock.failures.clear()
-                    rows = self.management('/auth-files')['files']
+                    rows = self.management('/credentials')['files']
                     for row in rows:
                         if row.get('type') == provider:
-                            self.management('/reset-quota', {'auth_index': row['auth_index']}, 'POST')
+                            self.management('/routing/cooldown/reset', {'auth_index': row['auth_index']}, 'POST')
                     time.sleep(.2)
-        for path in ('/v1/models', '/v0/management/config'):
+        for path in ('/v1/models', '/v8/management/config'):
             try:
                 self.request(path, key='')
             except urllib.error.HTTPError as error:
@@ -326,14 +327,14 @@ class Lab:
         self.check_no_kv()
 
     def pin_release(self):
-        """The move gate: an in-place TTL change makes the next request on a pinned session rebind."""
+        """The move gate: an in-place TTL change and the release call make the next pinned request rebind."""
         for provider in ('codex', 'claude'):
             session = str(uuid.uuid4())
             first = self.call(provider, session)[0]['account']
             offset = len((self.root / 'gateway.log').read_text())
             second = self.call(provider, session)[0]['account']
             logs = (self.root / 'gateway.log').read_text()[offset:]
-            self.check(provider + ' affinity cache hit before TTL change', first == second and 'cache hit' in logs)
+            self.check(provider + ' affinity cache hit before the move', first == second and 'cache hit' in logs)
             raw = self.config.read_bytes()
             old = yaml.safe_load(raw)['routing']['session-affinity-ttl']
             new = '1h0m1s' if old != '1h0m1s' else '1h0m0s'
@@ -343,12 +344,12 @@ class Lab:
                 stream.truncate()
                 stream.flush()
                 os.fsync(stream.fileno())
-            wait_for(lambda: self.management('/config')['routing']['session-affinity-ttl'] == new)
-            time.sleep(.3)
+            for row in self.management('/credentials')['files']:
+                self.management('/routing/session-affinity?auth_index=' + row['auth_index'], method='DELETE')
             offset = len((self.root / 'gateway.log').read_text())
             self.call(provider, session)
             logs = (self.root / 'gateway.log').read_text()[offset:]
-            self.check(provider + ' in-place TTL change releases pin',
+            self.check(provider + ' move releases pin',
                        self.config.stat().st_ino == inode and 'cache miss, new binding' in logs,
                        previous_ttl=old, new_ttl=new)
 
@@ -412,10 +413,11 @@ class Lab:
             {'status': 404, 'match': ['synthetic isolated failure'], 'action': 'continue'},
             {'status': 503, 'match': ['synthetic isolated failure'], 'action': 'stop'}]}
         self.request('/v8/management/config', cfg, MANAGEMENT_KEY, 'PATCH')
-        wait_for(lambda: self.management('/config').get('transient-error-cooldown-seconds') == 15)
-        self.check('15 second transient cooldown consumed with retry policy preserved',
-                   self.management('/config')['request-retry'] == 5
-                   and self.management('/config')['max-retry-interval'] == 45)
+        time.sleep(1)  # v8 /config shows the file, so nothing confirms the hot reload.
+        routing = self.management('/config')['routing']
+        self.check('15 second transient cooldown saved with retry policy preserved',
+                   routing['cooldown']['transient-error-cooldown-seconds'] == 15
+                   and routing['retry']['request-retry'] == 5 and routing['retry']['max-retry-interval'] == 45)
         for status in (404, 503):
             session = str(uuid.uuid4())
             account = self.call('claude', session)[0]['account']
@@ -447,8 +449,8 @@ class Lab:
         key.write_text(MANAGEMENT_KEY)
         real_urlopen = HTTP.open
         def scratch_queue(req, **kwargs):
-            assert req.full_url == 'http://127.0.0.1:8317/v0/management/usage-queue?count=1000'
-            rewritten = urllib.request.Request(f'http://127.0.0.1:{self.port}/v0/management/usage-queue?count=1000',
+            assert req.full_url == 'http://127.0.0.1:8317/v8/management/observability/usage/queue?count=1000'
+            rewritten = urllib.request.Request(f'http://127.0.0.1:{self.port}/v8/management/observability/usage/queue?count=1000',
                                               headers=dict(req.header_items()))
             response = real_urlopen(rewritten, **kwargs)
             records = json.load(response)

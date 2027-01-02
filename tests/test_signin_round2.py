@@ -138,7 +138,7 @@ class RoundTwoRegressionTests(unittest.TestCase):
                     self.addCleanup(gateway.close)
                     def corrupt(path, body=None, method=None, timeout=None):
                         result = gateway.call(path, body, method)
-                        if path == '/auth-files/status':
+                        if path == '/credentials/status':
                             if malformed is None:
                                 gateway.row.pop('disabled')
                             else:

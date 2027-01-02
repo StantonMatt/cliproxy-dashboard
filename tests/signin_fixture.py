@@ -125,7 +125,7 @@ class FakeGateway:
     v8.0.30: the credential file in a private temp auth dir is the source of
     truth. A fields PATCH without creation intent restores the outer token keys
     from disk in memory too (codex_persist.go:106-125, token.go:182-220), so it
-    can never install tokens by itself. /api-call echoes the in-memory token to
+    can never install tokens by itself. /requests/api-call echoes the in-memory token to
     loopback URLs, and responses carry X-CPA-VERSION. stale_patches leaves
     memory tokens unchanged for that many PATCHes, to model a lagging runtime.
 
@@ -205,17 +205,17 @@ class FakeGateway:
         self.calls.append((path, copy.deepcopy(body), method))
         url = urlsplit(path)
         if path == '/config':
-            return signin.ManagementResponse({'proxy-url': self.proxy, 'routing': {}}, self.version)
-        if path == '/auth-files':
+            return signin.ManagementResponse({'requests': {'proxy-url': self.proxy}, 'routing': {}}, self.version)
+        if path == '/credentials':
             if self.list_hook:
                 self.list_hook()
             return {'files': copy.deepcopy([self.row] + self.other_rows)}
-        if url.path == '/auth-files/download':
+        if url.path == '/credentials/download':
             assert parse_qs(url.query) == {'name': [self.row['name']]}
             if self.download_hook:
                 self.download_hook()
             return copy.deepcopy(self.saved)
-        if path == '/auth-files/fields':
+        if path == '/credentials/fields':
             assert method == 'PATCH' and body['name'] == self.row['name']
             updated = copy.deepcopy(self.runtime)
             updated.update({key: copy.deepcopy(value) for key, value in body.items() if key != 'name'})
@@ -246,7 +246,7 @@ class FakeGateway:
             if self.persist_fields:
                 self.saved = persisted
             return {'status': 'ok'}
-        if path == '/auth-files/status':
+        if path == '/credentials/status':
             assert method == 'PATCH'
             matches = [r for r in [self.row] + self.other_rows
                        if body['name'] == r['name'] and body['auth_index'] == r['auth_index']]
@@ -257,13 +257,13 @@ class FakeGateway:
                 self.runtime['disabled'] = body['disabled']
                 self.saved['disabled'] = body['disabled']
             return {'status': 'ok'}
-        if path == '/api-call':
+        if path == '/requests/api-call':
             if body['url'].startswith('http://127.0.0.1:'):
                 return self.echo(body)
             if body['url'] == 'https://chatgpt.com/backend-api/wham/usage':
                 return {'status_code': 200, 'body': {'rate_limit': {'primary_window': {
                     'used_percent': 20, 'limit_window_seconds': 604800, 'reset_at': time.time() + 400000}}}}
-            assert set(body) == {'method', 'url', 'header', 'data'}
+            assert set(body) == {'method', 'url', 'proxy_url', 'header', 'data'} and body['proxy_url'] == 'direct'
             assert body['method'] == method == 'POST'
             assert set(body['header']) == {'Content-Type', 'Accept'}
             if body['url'] == signin.USERCODE:

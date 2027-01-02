@@ -80,7 +80,7 @@ The same-account executor's internal retry can reuse its previous decision.
 
 Fast and Ultrafast availability follow each account's model catalog, independently
 of its plan label. The dashboard reads that catalog through gateway management
-`/api-call` (GET
+`/requests/api-call` (GET
 `https://chatgpt.com/backend-api/codex/models?client_version=0.166.0`, with
 `Authorization: Bearer $TOKEN$`, `ChatGPT-Account-Id` and `originator:
 codex_cli_rs`; the gateway substitutes the token). Models whose `service_tiers`

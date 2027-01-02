@@ -65,7 +65,7 @@ def main(argv=None):
         def drop():
             os.setgroups([]); os.setgid(owner.pw_gid); os.setuid(owner.pw_uid)
         def api(path, body=None, method=None):
-            req = urllib.request.Request(base + '/v0/management' + path, method=method,
+            req = urllib.request.Request(base + '/v8/management' + path, method=method,
                 data=json.dumps(body).encode() if body is not None else None,
                 headers={'Authorization': 'Bearer ' + management, 'Content-Type': 'application/json'})
             with urllib.request.urlopen(req, timeout=15) as response: return json.load(response)
@@ -73,8 +73,8 @@ def main(argv=None):
             process = subprocess.Popen([str(binary), '-config', str(config_path), '-local-model'],
                 cwd=root, stdout=log, stderr=log, preexec_fn=drop)
             try:
-                support.wait_for(lambda: len(api('/auth-files')['files']) == 2)
-                ids = {r['email']: r['auth_index'] for r in api('/auth-files')['files']}
+                support.wait_for(lambda: len(api('/credentials')['files']) == 2)
+                ids = {r['email']: r['auth_index'] for r in api('/credentials')['files']}
                 state = root / 'policy'; state.mkdir(mode=0o700)
                 a, b = emails
                 def prefer(email):
@@ -87,7 +87,7 @@ def main(argv=None):
                     policy.apply_plan(policy.choose(data, now), api, state)
                 def check(session, email, label):
                     support.stream(base, key, session)
-                    rows = api('/usage-queue?count=100')
+                    rows = api('/observability/usage/queue?count=100')
                     if isinstance(rows, dict):
                         rows = next(rows[k] for k in ('records','items','data','requests') if isinstance(rows.get(k),list))
                     successful = [r for r in rows if not r.get('failed')]
@@ -101,7 +101,7 @@ def main(argv=None):
                 prefer(a); check(second, b, 'existing_session_kept_after_reset_rollover')
                 check(str(uuid.uuid4()), a, 'new_session_follows_reset_rollover')
                 policy.rollback(api, state)
-                report['rollback_restored_original_priorities'] = all(r.get('priority') is None for r in api('/auth-files')['files'])
+                report['rollback_restored_original_priorities'] = all(r.get('priority') is None for r in api('/credentials')['files'])
                 assert report['rollback_restored_original_priorities']
             finally:
                 process.terminate()

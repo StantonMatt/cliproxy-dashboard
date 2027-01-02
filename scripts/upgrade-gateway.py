@@ -48,7 +48,7 @@ FEATURES = {
                ('gateway_replace_integration.py', '--assume-tested'), ()),
     'moves': ('moves', (SERVER, 'MOVE_TESTED_GATEWAYS'),
               ('gateway_upgrade_isolated.py', '--moves-only', '--output', '/tmp/moves.json'),
-              ('PASS codex in-place TTL change releases pin', 'PASS claude in-place TTL change releases pin')),
+              ('PASS codex move releases pin', 'PASS claude move releases pin')),
 }
 VALIDATE_SECONDS = 300  # per harness; each takes under two minutes
 LOCK = Path('/run/lock/personal-codex-router-gateway-upgrade.lock')
@@ -387,7 +387,7 @@ def wait_for(check, seconds, step, interval=1.0):
 
 def management_up():
     try:
-        LOOPBACK.open(GATEWAY + '/v0/management/config', timeout=5)
+        LOOPBACK.open(GATEWAY + '/v8/management/config', timeout=5)
     except HTTPError as error:
         return error.code == 401
     return False

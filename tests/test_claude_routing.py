@@ -116,16 +116,16 @@ class ClaudeRoutingTests(unittest.TestCase):
     def call(self, path, body=None, method=None, **kwargs):
         if path == '/config':
             return {'routing': {'strategy': 'round-robin'}}
-        if path == '/auth-files':
+        if path == '/credentials':
             return {'files': copy.deepcopy(self.rows)}
-        if path == '/auth-files/status':
+        if path == '/credentials/status':
             self.assertEqual(method, 'PATCH')
             self.writes.append(body.copy())
             row = next(r for r in self.rows if r['name'] == body['name'])
             self.assertEqual(row['auth_index'], body['auth_index'])
             row['disabled'] = body['disabled']
             return {'status': 'ok'}
-        self.assertEqual((path, method), ('/auth-files/fields', 'PATCH'))
+        self.assertEqual((path, method), ('/credentials/fields', 'PATCH'))
         self.writes.append(body.copy())
         next(r for r in self.rows if r['name'] == body['name']).update(priority=body['priority'])
         return {'status': 'ok'}
@@ -244,7 +244,7 @@ class ClaudeRoutingTests(unittest.TestCase):
                 reads = 0
                 def call(path, body=None, method=None, **kwargs):
                     nonlocal reads
-                    if path == '/auth-files':
+                    if path == '/credentials':
                         reads += 1
                         # One operation reads membership once; the second read verifies the bound mutation target.
                         if stage == 'before' and reads == 2: self.rows[3][field] = value
@@ -827,7 +827,7 @@ class ClaudeRoutingTests(unittest.TestCase):
         self.assertEqual(result['codex'], active)
         self.assertIn('error', result['claude'])
         request.assert_called_once()
-        self.assertEqual(request.call_args.args[0], '/auth-files')
+        self.assertEqual(request.call_args.args[0], '/credentials')
 
     def test_routing_all_real_controllers_and_failed_claude_readback(self):
         original = copy.deepcopy(self.rows[:2])

@@ -42,12 +42,12 @@ def main():
             raw=json.dumps(value).encode();self.send_response(200)
             self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
         def do_GET(self):
-            if self.path=='/auth-files':return self.reply({'files':copy.deepcopy(rows)})
+            if self.path=='/credentials':return self.reply({'files':copy.deepcopy(rows)})
             if self.path=='/config':return self.reply({'routing':{'strategy':'round-robin','session-affinity':True}})
             self.send_error(404)
         def do_POST(self):
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            if self.path=='/api-call':
+            if self.path=='/requests/api-call':
                 return self.reply({'status_code':200,'body':{'plan_type':'pro','rate_limit':{'primary_window':{
                     'used_percent':22,'limit_window_seconds':604800,'reset_at':time.time()+300000},'secondary_window':{
                     'used_percent':12,'limit_window_seconds':18000,'reset_at':time.time()+12000}}}})

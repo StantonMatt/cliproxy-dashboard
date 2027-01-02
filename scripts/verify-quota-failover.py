@@ -190,7 +190,7 @@ class Gateway:
         self.accounts = {}
 
     def management(self, path, body=None, method=None):
-        request = urllib.request.Request(self.base + '/v0/management/' + path,
+        request = urllib.request.Request(self.base + '/v8/management/' + path,
                   data=None if body is None else json.dumps(body).encode(), method=method,
                   headers={'Authorization': 'Bearer ' + self.management_key,
                            'Content-Type': 'application/json'})
@@ -198,7 +198,7 @@ class Gateway:
             return json.load(response)
 
     def files(self):
-        return self.management('auth-files')['files']
+        return self.management('credentials')['files']
 
     def call(self, session=None, stream=True):
         session = session or str(uuid.uuid4())
@@ -249,7 +249,7 @@ class Gateway:
         return result
 
     def clear(self, account):
-        return self.management('reset-quota', {'auth_index': self.accounts[account]['auth_index']})
+        return self.management('routing/cooldown/reset', {'auth_index': self.accounts[account]['auth_index']})
 
     def state(self):
         files = {row['auth_index']: row for row in self.files()}
@@ -539,7 +539,7 @@ def run(policy, binary, version='7.3.11'):
               triggered['completed'] and accounts(triggered) == ['A', 'B'])
         settled = settle_cooldown(gateway, ['A'])
         gateway.mock.set(A='ok')
-        patch = gateway.management('auth-files/fields',
+        patch = gateway.management('credentials/fields',
                     {'name': gateway.accounts['A']['id'], 'priority': 101}, method='PATCH')
         time.sleep(.3)
         after_patch = gateway.call()

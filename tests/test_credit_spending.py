@@ -64,9 +64,9 @@ class GuardTests(unittest.TestCase):
 
     def call(self, path, body=None, method=None, **kw):
         self.calls.append((path, body, method))
-        if path == '/auth-files':
+        if path == '/credentials':
             return {'files':[copy.deepcopy(self.row)]}
-        if path == '/auth-files/status':
+        if path == '/credentials/status':
             self.assertEqual(method, 'PATCH')
             self.assertTrue(self.guard.marked(self.row))  # Both PATCH directions retain the marker.
             self.assertEqual(body['auth_index'], self.row['auth_index'])
@@ -146,7 +146,7 @@ class GuardTests(unittest.TestCase):
         self.assertTrue(self.row['disabled']); self.assertFalse(a['active'])
         self.assertEqual(a['access_state'], 'paused'); self.assertTrue(a['routing_enabled'])
         self.assertEqual(a['availability']['state'], 'paused')
-        self.assertEqual(len([c for c in self.calls if c[0]=='/auth-files/status']), 1)
+        self.assertEqual(len([c for c in self.calls if c[0]=='/credentials/status']), 1)
         self.run_guard(observed(self.row, (), stale=True))
         self.assertTrue(self.row['disabled'])
         self.run_guard(observed(self.row))  # The same fresh reading used after redemption.
@@ -166,7 +166,7 @@ class GuardTests(unittest.TestCase):
         self.run_guard(partial)
         self.assertTrue(self.row['disabled'])
         self.assertTrue(self.guard.marked(self.row))
-        self.assertFalse(any(c[0] == '/auth-files/status' for c in self.calls))
+        self.assertFalse(any(c[0] == '/credentials/status' for c in self.calls))
         self.run_guard(observed(self.row))  # Full post-redemption read includes both windows.
         self.assertFalse(self.row['disabled'])
         self.assertFalse(self.guard.marked(self.row))
@@ -191,13 +191,13 @@ class GuardTests(unittest.TestCase):
             self.run_guard()
         self.assertFalse(self.guard.marked(self.row))
         self.assertFalse(self.row['disabled'])
-        self.assertFalse(any(c[0] == '/auth-files/status' for c in self.calls))
+        self.assertFalse(any(c[0] == '/credentials/status' for c in self.calls))
 
     def test_marker_first_patch_failure_restart_and_readback_failure(self):
         self.guard.update(self.row['email'], spend_credits=False)
         real = self.call
         def failure(path, body=None, method=None, **kw):
-            if path == '/auth-files/status':
+            if path == '/credentials/status':
                 self.assertIsNotNone(access.CreditSpending(self.guard.path).view(self.row)['paused'])
                 raise OSError('synthetic')
             return real(path, body, method, **kw)
@@ -210,7 +210,7 @@ class GuardTests(unittest.TestCase):
         self.run_guard(); self.assertTrue(self.row['disabled'])
         self.guard.update(self.row['email'], spend_credits=True)
         def unconfirmed(path, body=None, method=None, **kw):
-            if path == '/auth-files/status':
+            if path == '/credentials/status':
                 return {}  # PATCH acknowledged but does not take effect.
             return real(path, body, method, **kw)
         with self.assertRaisesRegex(ValueError, 'readback'):
@@ -358,9 +358,9 @@ class APIAndLifecycleTests(unittest.TestCase):
 
     def call(self,path,body=None,method=None,**kw):
         self.calls.append((path,body,method))
-        if path == '/auth-files':
+        if path == '/credentials':
             return {'files': copy.deepcopy(self.rows)}
-        if path == '/auth-files/status':
+        if path == '/credentials/status':
             row, = [r for r in self.rows if r['auth_index'] == body['auth_index']]
             self.assertEqual(row['name'], body['name'])
             row['disabled'] = body['disabled']
@@ -378,7 +378,7 @@ class APIAndLifecycleTests(unittest.TestCase):
 
     def patches(self):
         return [(body['auth_index'], body['disabled']) for path, body, _ in self.calls
-                if path == '/auth-files/status']
+                if path == '/credentials/status']
 
     @staticmethod
     def models(*ids, plan='pro'):
@@ -457,7 +457,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         b = record('b')
         self.rows.append(b)
         def change_on_read(path, *args, **kw):
-            if path == '/auth-files':
+            if path == '/credentials':
                 changed = json.loads(self.catalog.read_text())
                 changed[access.identity(b)] = self.models('shared')
                 self.catalog.write_text(json.dumps(changed))
@@ -465,7 +465,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         with patch.object(server, 'api', side_effect=change_on_read):
             self.state.apply_credit_pool(copy.deepcopy(self.rows),
                 [observed(self.row, ('weekly',)), observed(b)])
-        self.assertIn('/auth-files', [path for path, _, _ in self.calls])
+        self.assertIn('/credentials', [path for path, _, _ in self.calls])
         self.assertEqual(self.patches(), [])
 
     def test_poll_detects_early_refill_and_moves_off_credits_without_manual_refresh(self):
@@ -480,7 +480,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         def gateway(path, body=None, **kw):
             if path == '/config':
                 return {}
-            if path != '/api-call':
+            if path != '/requests/api-call':
                 return self.call(path, body, **kw)
             key = body['auth_index']
             reads.append((elapsed, key))
@@ -646,7 +646,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.rows.append(b)
         self.guard.update(b['email'], spend_credits=False, paused=dict(MARKER, access_identity=access.identity(b)))
         def unconfirmed(path, body=None, **kw):
-            if path == '/auth-files/status':
+            if path == '/credentials/status':
                 self.assertEqual((body['auth_index'], body['disabled']), ('b', False))
                 return {}  # No change in the gateway listing.
             return self.call(path, body, **kw)
@@ -670,7 +670,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.assertTrue(self.row['disabled']);self.assertTrue(self.state.data['accounts'][0]['routing_enabled'])
         code,value=self.post(dict(account_id='a',identity=self.identity,spend=True))
         self.assertEqual((code,value),(200,dict(enabled=True,paused=None)));self.assertFalse(self.row['disabled'])
-        self.assertFalse(any(c[0]=='/api-call' for c in self.calls))
+        self.assertFalse(any(c[0]=='/requests/api-call' for c in self.calls))
 
     def test_api_validation_origin_readonly_identity(self):
         for data in ({},[],dict(account_id='a',identity=self.identity,spend=0),
@@ -689,7 +689,7 @@ class APIAndLifecycleTests(unittest.TestCase):
     def test_api_patch_failure_restores_setting_retains_recovery_marker(self):
         original = self.call
         def failure(path, body=None, method=None, **kw):
-            if path == '/auth-files/status':raise OSError('synthetic')
+            if path == '/credentials/status':raise OSError('synthetic')
             return original(path,body,method,**kw)
         with patch.object(server,'api',side_effect=failure):
             self.assertEqual(self.post()[0],503)
@@ -707,7 +707,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.assertEqual(b['availability']['state'],'quota_exhausted')
         self.guard.update(other['email'],spend_credits=False)
         def call(path,body=None,method=None,**kw):
-            if path=='/auth-files':return {'files':[copy.deepcopy(self.row),copy.deepcopy(other)]}
+            if path=='/credentials':return {'files':[copy.deepcopy(self.row),copy.deepcopy(other)]}
             return self.call(path,body,method,**kw)
         def fetch(file, credit_spending=None, **kw):
             account = copy.deepcopy(a if file['auth_index']=='a' else b)
@@ -726,7 +726,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         a, b = observed(self.row), observed(other, ('weekly',))
         b['usage_credits'] = {'balance': 10}
         def call(path, body=None, method=None, **kw):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return {'files': [copy.deepcopy(self.row), copy.deepcopy(other)]}
             return self.call(path, body, method, **kw)
         def fetch(file, credit_spending=None, **kw):
@@ -757,7 +757,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.assertTrue(a['routing_enabled'])
         self.assertIs(reconcile.call_args.args[-1], deadline)
         self.assertEqual([body['disabled'] for path, body, _ in self.calls
-                          if path == '/auth-files/status'], [])  # Never enabled, even transiently.
+                          if path == '/credentials/status'], [])  # Never enabled, even transiently.
         for stale in (dict(quota_error='unavailable'), dict(quota_checked_at=None),
                       dict(windows=[dict(w, resets_at=NOW-1) for w in observed(self.row, ('weekly',))['windows']])):
             with self.subTest(stale=stale):
@@ -770,7 +770,7 @@ class APIAndLifecycleTests(unittest.TestCase):
                 self.assertFalse(self.row['disabled'])
                 self.assertFalse(self.guard.marked(self.row))
                 self.assertEqual([body['disabled'] for path, body, _ in self.calls
-                                  if path == '/auth-files/status'], [False])
+                                  if path == '/credentials/status'], [False])
 
     def test_redemption_full_usage_refresh_resumes_all_paused_windows(self):
         self.state.usage_cache = usage.UsageCache(wall_clock=lambda: NOW)
@@ -778,7 +778,7 @@ class APIAndLifecycleTests(unittest.TestCase):
         self.post()
         self.assertTrue(self.row['disabled'])
         def provider(path, body=None, method=None, **kw):
-            if path == '/api-call':
+            if path == '/requests/api-call':
                 self.assertTrue(body['url'].endswith('/usage'))
                 return {'status_code': 200, 'body': {'plan_type': 'pro', 'rate_limit': {
                     'primary_window': {'limit_window_seconds': 604800, 'used_percent': 10, 'reset_at': NOW+600},
@@ -796,7 +796,7 @@ class APIAndLifecycleTests(unittest.TestCase):
     def test_user_off_persists_marker_removal_before_patch_and_crash(self):
         self.guard.update(self.row['email'], spend_credits=False, paused=MARKER)
         def crash_after_patch(path, body=None, method=None, **kw):
-            if path == '/auth-files/status':
+            if path == '/credentials/status':
                 self.row['disabled'] = body['disabled']
                 self.assertFalse(access.CreditSpending(self.guard.path).marked(self.row))
                 raise OSError('crash after PATCH')

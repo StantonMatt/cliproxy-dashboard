@@ -15,7 +15,7 @@ class ModelsCache:
     """Bounded background registry reads; overview only copies cached public data."""
     def __init__(self, clock=time.monotonic, load=None):
         self.clock = clock
-        self.load = load or (lambda name, call: call('/auth-files/models?' + urlencode({'name': name})).get('models'))
+        self.load = load or (lambda name, call: call('/credentials/models?' + urlencode({'name': name})).get('models'))
         self.lock = threading.Lock()
         self.entries = {}
         self.inflight = 0

@@ -987,7 +987,7 @@ class SubscriptionTests(unittest.TestCase):
         state.usage_cache.event_due.return_value = False
         state.usage_cache.fetch.side_effect = usage.RefreshError('rate_limited', 429)
         def call(path, body=None, **kwargs):
-            return {'files': [file()]} if path == '/auth-files' else self.call(path, body)
+            return {'files': [file()]} if path == '/credentials' else self.call(path, body)
         with patch.object(server, 'api', side_effect=call), patch.object(server, 'watch_accounts', return_value=[]):
             result = state.refresh_usage('claude', file()['name'])
         self.assertTrue(result['profile_refreshed'])
@@ -1006,7 +1006,7 @@ class SubscriptionTests(unittest.TestCase):
         state.usage_cache.event_due.return_value = False
         state.usage_cache.fetch.side_effect = usage.RefreshError('rate_limited', 429)
         def call(path, body=None, **kwargs):
-            return {'files': [file()]} if path == '/auth-files' else self.call(path, body)
+            return {'files': [file()]} if path == '/credentials' else self.call(path, body)
         watch = {'provider_retry_at': usage.stamp(NOW + 7200)}
         with patch.object(server, 'api', side_effect=call), patch.object(server, 'watch_accounts', return_value=[]), \
                 patch.object(server.usage_adapters, 'matched_claude_watch',
@@ -1377,7 +1377,7 @@ class RecoveryTests(unittest.TestCase):
         self.cache.entries[key]['view'] = copy.deepcopy(original)
         result = self.cache.recover(self.row, self.profile, self.reset)
         self.assertEqual(result['outcome'], 'cleared')
-        self.reset.assert_called_once_with('/reset-quota', {'auth_index': 'a'},
+        self.reset.assert_called_once_with('/routing/cooldown/reset', {'auth_index': 'a'},
             episode=self.cache.entries[('claude', 'a')]['episode'],
             episode_started_at=self.cache.entries[('claude', 'a')]['episode']['started_at'])
         for _ in range(3): self.cache.recover(self.row, self.profile, self.reset)
@@ -1440,7 +1440,7 @@ class RecoveryTests(unittest.TestCase):
         self.now += 60
         server.fetch_account(row, call=read, cache=self.cache, manual=True)
         self.assertEqual(self.cache.recover(row, {}, self.reset)['outcome'], 'cleared')
-        self.reset.assert_called_once_with('/reset-quota', {'auth_index': 'a'},
+        self.reset.assert_called_once_with('/routing/cooldown/reset', {'auth_index': 'a'},
             episode=self.cache.entries[('codex', 'a')]['episode'],
             episode_started_at=self.cache.entries[('codex', 'a')]['episode']['started_at'])
 
@@ -1589,7 +1589,7 @@ class RecoveryTests(unittest.TestCase):
         state.usage_cache = self.cache
         entered, release = threading.Event(), threading.Event()
         results = []
-        call = Mock(side_effect=lambda path, body=None: {'files': [self.row]} if path == '/auth-files' else {'status': 'ok'})
+        call = Mock(side_effect=lambda path, body=None: {'files': [self.row]} if path == '/credentials' else {'status': 'ok'})
         def reset(path, body, **reservation):
             entered.set()
             self.assertTrue(release.wait(3))
@@ -1614,7 +1614,7 @@ class RecoveryTests(unittest.TestCase):
             worker.join(3)
         self.assertFalse(worker.is_alive())
         self.assertEqual(results[0]['outcome'], 'superseded')
-        self.assertEqual(sum(c.args[0] == '/reset-quota' for c in call.call_args_list), 1)
+        self.assertEqual(sum(c.args[0] == '/routing/cooldown/reset' for c in call.call_args_list), 1)
         self.assertEqual(self.cache.recovery_view(self.row)['outcome'], 'cleared')
 
     def test_rebinding_cannot_inherit_recovery_or_reading(self):
@@ -1635,15 +1635,15 @@ class RecoveryTests(unittest.TestCase):
             call = Mock(return_value={'files': [dict(self.row, **change)]})
             with patch.object(server.time, 'time', return_value=self.now):
                 self.assertEqual(state.reset_cooldown(self.row, call, 'a', **reserved)['status'], 'account_changed')
-            call.assert_called_once_with('/auth-files')
+            call.assert_called_once_with('/credentials')
         call = Mock(return_value={'files': [self.row, dict(self.row, name='alias.json')]})
         with patch.object(server.time, 'time', return_value=self.now):
             self.assertEqual(state.reset_cooldown(self.row, call, 'a', **reserved)['status'], 'account_changed')
-        call.assert_called_once_with('/auth-files')
+        call.assert_called_once_with('/credentials')
         call = Mock(side_effect=[{'files': [self.row]}, {'status': 'ok'}])
         with patch.object(server.time, 'time', return_value=self.now):
             self.assertEqual(state.reset_cooldown(self.row, call, 'a', **reserved), {'status': 'ok'})
-        self.assertEqual(call.call_args.args, ('/reset-quota', {'auth_index': 'a'}))
+        self.assertEqual(call.call_args.args, ('/routing/cooldown/reset', {'auth_index': 'a'}))
 
 
 class ModelCooldownRecoveryTests(unittest.TestCase):
@@ -1746,17 +1746,17 @@ class ModelCooldownRecoveryTests(unittest.TestCase):
         call = Mock(return_value={'files': [changed]})
         with patch.object(server.time, 'time', return_value=self.now):
             self.assertEqual(state.reset_cooldown(self.row, call, 'a', **reserved)['status'], 'account_changed')
-        call.assert_called_once_with('/auth-files')
+        call.assert_called_once_with('/credentials')
         call = Mock(side_effect=[{'files': [self.row]}, {'status': 'ok'}])
         with patch.object(server.time, 'time', return_value=self.now):
             self.assertEqual(state.reset_cooldown(self.row, call, 'a', **reserved), {'status': 'ok'})
-        self.assertEqual(call.call_args.args, ('/reset-quota', {'auth_index': 'a'}))
+        self.assertEqual(call.call_args.args, ('/routing/cooldown/reset', {'auth_index': 'a'}))
 
         changed = dict(self.row, unavailable=True, status='error', next_retry_after=usage.stamp(NOW + 10000))
         call = Mock(return_value={'files': [changed]})
         with patch.object(server.time, 'time', return_value=self.now):
             self.assertEqual(state.reset_cooldown(self.row, call, 'a', **reserved)['status'], 'account_changed')
-        call.assert_called_once_with('/auth-files')
+        call.assert_called_once_with('/credentials')
 
     def blocked_until(self, at):
         return [dict(scope='model', model_key='claude-fable-5-2', reason='quota', http_status=429,
@@ -1769,7 +1769,7 @@ class ModelCooldownRecoveryTests(unittest.TestCase):
         self.now += 1
         result = self.cache.recover(self.row, self.profile, self.reset)
         self.assertEqual(result['outcome'], 'retried')
-        self.assertEqual(self.reset.call_args.args, ('/reset-quota', {'auth_index': 'a'}))
+        self.assertEqual(self.reset.call_args.args, ('/routing/cooldown/reset', {'auth_index': 'a'}))
         # A retry is not evidence of allowance, so the card keeps no "cleared" notice.
         self.assertIsNone(self.cache.recovery_view(self.row))
         self.assertIsNone(self.cache.recover(self.row, self.profile, self.reset))

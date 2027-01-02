@@ -38,7 +38,7 @@ class DashboardTests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         base = Path(directory.name)
-        transport = patch.object(app.routing_policy, 'request', side_effect=lambda path, *args, **kwargs: {'files': copy.deepcopy(CODEX_INVENTORY)} if path == '/auth-files' else {})
+        transport = patch.object(app.routing_policy, 'request', side_effect=lambda path, *args, **kwargs: {'files': copy.deepcopy(CODEX_INVENTORY)} if path == '/credentials' else {})
         transport.start()
         self.addCleanup(transport.stop)
         original = app.FastModeManager
@@ -634,8 +634,8 @@ class DashboardTests(unittest.TestCase):
                 writes, inputs = [], []
                 def api(path, body=None, method=None, timeout=None):
                     if path == '/config':return {'routing':{'strategy':'round-robin'}}
-                    if path == '/auth-files':return {'files':copy.deepcopy(rows)}
-                    self.assertEqual((path, method), ('/auth-files/fields', 'PATCH'))
+                    if path == '/credentials':return {'files':copy.deepcopy(rows)}
+                    self.assertEqual((path, method), ('/credentials/fields', 'PATCH'))
                     self.assertEqual(set(body), {'name', 'priority'})
                     writes.append(body.copy())
                     next(row for row in rows if row['name'] == body['name'])['priority'] = body['priority']
@@ -820,8 +820,8 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
                     for email in CODEX_PAIR]
             def api(path, body=None, method=None, timeout=None):
                 if path == '/config':return {'routing':{'strategy':'round-robin'}}
-                if path == '/auth-files':return {'files':[dict(row) for row in rows]}
-                self.assertEqual(path, '/auth-files/fields')
+                if path == '/credentials':return {'files':[dict(row) for row in rows]}
+                self.assertEqual(path, '/credentials/fields')
                 self.assertEqual(method, 'PATCH')
                 next(row for row in rows if row['name'] == body['name'])['priority'] = body['priority']
                 return {'status':'ok'}
@@ -979,7 +979,7 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
         file = {'type':'codex', 'auth_index':'a', 'email':CODEX_PAIR[0]}
         account = {'id':'a', 'label':file['email'], 'email':file['email'], 'priority':0, 'quota_error':None}
         def api(path, body=None):
-            return {'files':[file]} if path == '/auth-files' else {'routing':{}}
+            return {'files':[file]} if path == '/credentials' else {'routing':{}}
         for entrypoint in ('poll', 'reset'):
             with self.subTest(entrypoint=entrypoint), patch.object(app, 'api', side_effect=api), \
                     patch.object(app, 'fetch_account', side_effect=lambda *args, **kwargs: dict(account)), \
@@ -996,7 +996,7 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
         state = app.GatewayState(Mock(), Mock())
         rows = [{'type': 'claude', 'auth_index': 'a', 'email': 'owner@example.test'},
                 {'type': 'claude', 'auth_index': 'b', 'email': 'alternate@example.test'}]
-        with patch.object(app, 'api', side_effect=lambda path: {'files': rows} if path == '/auth-files' else {}), \
+        with patch.object(app, 'api', side_effect=lambda path: {'files': rows} if path == '/credentials' else {}), \
                 patch.object(app.routing_policy, 'reconcile'), \
                 patch.object(app, 'billing_records', return_value={}), \
                 patch.object(app, 'preference_status', return_value=None):
@@ -1031,8 +1031,8 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
             calls = []
             def api(path, body=None):
                 calls.append((path, body))
-                if path == '/auth-files':return {'files':[file]}
-                if path == '/reset-quota':return {'status':'ok','auth_index':'a'}
+                if path == '/credentials':return {'files':[file]}
+                if path == '/routing/cooldown/reset':return {'status':'ok','auth_index':'a'}
                 if body['url'].endswith('/consume'):return {'status_code':200,'body':{'code':'reset'}}
                 if body['url'].endswith('/usage'):
                     return {'status_code':200,'body':{'rate_limit':{'primary_window':{
@@ -1058,8 +1058,8 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
             self.assertEqual(account['windows'][0]['remaining'], 100)
             self.assertEqual(account['availability']['state'], 'ready')
             self.assertEqual({a['id'] for a in state.data['accounts']}, {'a','other'})
-            self.assertEqual([body for path,body in calls if path == '/reset-quota'], [{'auth_index':'a'}])
-            self.assertEqual([body['auth_index'] for path,body in calls if path == '/api-call'
+            self.assertEqual([body for path,body in calls if path == '/routing/cooldown/reset'], [{'auth_index':'a'}])
+            self.assertEqual([body['auth_index'] for path,body in calls if path == '/requests/api-call'
                               and body['url'].endswith('/usage')], ['a','a'])
             overview = reconcile.call_args.args[0]['gateway']
             self.assertEqual(next(a for a in overview['accounts'] if a['id'] == 'a')['windows'][0]['remaining'],100)
@@ -1100,7 +1100,7 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
                 self.assertTrue(resumed.wait(5))
                 return stale
             def api(path, body=None):
-                return {'files':[file]} if path == '/auth-files' else {'routing':{}}
+                return {'files':[file]} if path == '/credentials' else {'routing':{}}
             with patch.object(app,'api',side_effect=api), patch.object(app,'fetch_account',side_effect=fetch), \
                     patch.object(app.routing_policy, 'reconcile'):
                 worker = threading.Thread(target=state._fetch)
@@ -1124,8 +1124,8 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
                         for email in CODEX_PAIR]
                 def api(path, body=None, method=None):
                     if path == '/config':return {'routing':{'strategy':'round-robin'}}
-                    if path == '/auth-files':return {'files':[dict(row) for row in rows]}
-                    self.assertEqual(path, '/auth-files/fields')
+                    if path == '/credentials':return {'files':[dict(row) for row in rows]}
+                    self.assertEqual(path, '/credentials/fields')
                     self.assertEqual(method, 'PATCH')
                     next(row for row in rows if row['name'] == body['name'])['priority'] = body['priority']
                     return {'status':'ok'}
@@ -1217,11 +1217,11 @@ done.catch(error=>{process.stderr.write(String(error));process.exitCode=1;});
                 files = [{'type': 'codex', 'auth_index': str(i), 'email': email, 'name': f'account-{len(expected)-i}.json'}
                          for i, email in enumerate(reversed(expected))]
                 def api(path, body=None):
-                    if path == '/auth-files':
+                    if path == '/credentials':
                         return {'files': files}
                     if path == '/config':
                         return {'routing': {}}
-                    self.assertEqual(path, '/api-call')
+                    self.assertEqual(path, '/requests/api-call')
                     return {'status_code': 200, 'body': {'rate_limit': {'primary_window': {
                         'used_percent': 20, 'limit_window_seconds': 604800}}}}
                 resets = Mock()

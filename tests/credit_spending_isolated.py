@@ -50,7 +50,7 @@ def main():
             'routing':{'strategy':'fill-first','session-affinity':False},'request-retry':0,'max-retry-credentials':0,'disable-cooling':True}))
         opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
         def call(path,body=None,method=None,timeout=5):
-            req=urllib.request.Request(f'http://127.0.0.1:{port}/v0/management'+path,
+            req=urllib.request.Request(f'http://127.0.0.1:{port}/v8/management'+path,
                 data=None if body is None else json.dumps(body).encode(),method=method,
                 headers={'Authorization':'Bearer spike-management-dummy','Content-Type':'application/json'})
             with opener.open(req,timeout=timeout) as response:return json.load(response)
@@ -70,7 +70,7 @@ def main():
                 end=time.monotonic()+15
                 while True:
                     try:
-                        rows=call('/auth-files')['files']
+                        rows=call('/credentials')['files']
                         if len(rows)==1 and access.identity(rows[0]):break
                     except OSError:pass
                     if time.monotonic()>end:raise RuntimeError('Scratch gateway did not expose a bound dummy identity')
@@ -93,12 +93,12 @@ def main():
                     windows=[dict(slot='primary_window',seconds=604800,remaining=0,used=100,resets_at=now+600)])
                 lifecycle=threading.RLock();routing_policy.STATE=root/'routing'
                 with lifecycle:row=guard.reconcile(row,a,call,RequestDeadline())
-                assert row['disabled'] is True and call('/auth-files')['files'][0]['disabled'] is True
+                assert row['disabled'] is True and call('/credentials')['files'][0]['disabled'] is True
                 before=len(harness.records);paused_status=request()
                 assert paused_status>=400 and len(harness.records)==before
                 a['windows'][0].update(remaining=90,used=10);a['quota_checked_at']=routing_policy.stamp(time.time())
                 with lifecycle:row=guard.reconcile(row,a,call,RequestDeadline())
-                assert row['disabled'] is False and call('/auth-files')['files'][0]['disabled'] is False
+                assert row['disabled'] is False and call('/credentials')['files'][0]['disabled'] is False
                 assert guard.view(row)['paused'] is None and request()==200
                 assert len(harness.records)==before+1
                 print(f'PASS real gateway: pause/readback, request refused ({paused_status}) with no upstream call, fresh resume/readback, request 200; ephemeral gateway {port}, mock {mock.server_port}',flush=True)

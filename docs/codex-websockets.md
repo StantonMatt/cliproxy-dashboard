@@ -215,7 +215,7 @@ commands were prepared and checked offline; they were not applied to production.
    key = pathlib.Path('/etc/cliproxyapi/dashboard-management-key').read_text().strip()
    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
    def call(route, body=None):
-       req = urllib.request.Request('http://127.0.0.1:8317/v0/management' + route,
+       req = urllib.request.Request('http://127.0.0.1:8317/v8/management' + route,
            data=json.dumps(body).encode() if body is not None else None,
            method='PATCH' if body is not None else 'GET',
            headers={'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
@@ -224,7 +224,7 @@ commands were prepared and checked offline; they were not applied to production.
    def pid():
        return subprocess.check_output(['systemctl', 'show', 'cliproxyapi', '--property=MainPID', '--value'], text=True).strip()
    before_pid = pid()
-   rows = call('/auth-files')['files']
+   rows = call('/credentials')['files']
    codex = [r for r in rows if r.get('provider') == 'codex' and r.get('source') == 'file' and not r.get('runtime_only', False)]
    assert len(codex) == 1 and all(r.get('name') for r in codex)
    stable = ('id', 'name', 'provider', 'email', 'account', 'account_id', 'auth_index', 'prefix', 'priority', 'disabled')
@@ -235,8 +235,8 @@ commands were prepared and checked offline; they were not applied to production.
        json.dump([{'name': r['name'], 'websockets': r.get('websockets', False)} for r in codex], stream)
        stream.flush(); os.fsync(stream.fileno())
    for row in codex:
-       call('/auth-files/fields', {'name': row['name'], 'websockets': enabled})
-       after = next(r for r in call('/auth-files')['files'] if r.get('name') == row['name'])
+       call('/credentials/fields', {'name': row['name'], 'websockets': enabled})
+       after = next(r for r in call('/credentials')['files'] if r.get('name') == row['name'])
        assert after.get('websockets') is enabled and snapshot(after) == snapshot(row)
    assert pid() == before_pid
    print(json.dumps({'one_credential_verified': True, 'websockets': enabled, 'same_pid': True}))

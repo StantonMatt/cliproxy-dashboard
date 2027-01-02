@@ -127,7 +127,7 @@ def gateway_version():
     """The running gateway's X-CPA-VERSION header (text, tuple), or (None, None)."""
     try:
         key = Path('/etc/cliproxyapi/dashboard-management-key').read_text().strip()
-        request = Request('http://127.0.0.1:8317/v0/management/config',
+        request = Request('http://127.0.0.1:8317/v8/management/config',
                           headers={'Authorization': 'Bearer ' + key, 'Connection': 'close'})
         with urlopen(request, timeout=10) as response:
             text = response.headers.get('X-CPA-VERSION') or ''

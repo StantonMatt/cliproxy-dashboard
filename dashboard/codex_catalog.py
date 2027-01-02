@@ -1,6 +1,6 @@
 """Cached Codex model catalogs: which speeds each Codex account's models offer.
 
-The catalog is read through the gateway's /api-call with the account's own
+The catalog is read through the gateway's /requests/api-call with the account's own
 credential ($TOKEN$ is substituted by the gateway; the dashboard never sees it).
 Only public catalog fields are kept: model slugs, display names and tier ids.
 A failed read keeps the last good list; the dashboard never guesses capability.
@@ -187,7 +187,7 @@ class CodexCatalog:
         error = None
         models = None
         try:
-            response = call('/api-call', request_body(file, account_id), timeout=TIMEOUT)
+            response = call('/requests/api-call', request_body(file, account_id), timeout=TIMEOUT)
             status = response.get('status_code')
             if status != 200:
                 error = 'http_%d' % status if type(status) is int else 'unavailable'

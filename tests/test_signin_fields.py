@@ -106,7 +106,7 @@ class FieldsImportTests(unittest.TestCase):
         original = self.manager.call
         def lose_status_save(path, body=None, method=None, timeout=None):
             result = original(path, body, method)
-            if path == '/auth-files/status' and not body['disabled']:
+            if path == '/credentials/status' and not body['disabled']:
                 self.gateway.saved['disabled'] = True
             return result
         self.manager.call = lose_status_save
@@ -127,7 +127,7 @@ class FieldsImportTests(unittest.TestCase):
         original = self.manager.call
         def replace_identity(path, body=None, method=None, timeout=None):
             result = original(path, body, method)
-            if path == '/auth-files/fields':
+            if path == '/credentials/fields':
                 self.gateway.row['auth_index'] = 'replacement'
             return result
         self.manager.call = replace_identity
@@ -147,7 +147,7 @@ class FieldsImportTests(unittest.TestCase):
         imported = False
         def inspect(path, body=None, method=None, timeout=None):
             nonlocal imported
-            imported = imported or path == '/auth-files/fields'
+            imported = imported or path == '/credentials/fields'
             with (self.root / 'controller.lock').open('a') as lock:
                 if imported:
                     with self.assertRaises(BlockingIOError):
@@ -177,7 +177,7 @@ class FieldsImportTests(unittest.TestCase):
         calls = len(self.gateway.calls)
         with self.assertRaisesRegex(signin.AccessError, 'signin_not_required'):
             self.manager.start('account-a', self.gateway.identity)
-        self.assertFalse(any(c[0] == '/api-call' and c[1]['url'].startswith('https://auth.openai.com')
+        self.assertFalse(any(c[0] == '/requests/api-call' and c[1]['url'].startswith('https://auth.openai.com')
                              for c in self.gateway.calls[calls:]))
         self.assertEqual(self.outcome(), {'kind': 'saved_unconfirmed', 'at': ANY})
         self.assertFalse(self.gateway.field_patches or self.gateway.patches)
@@ -193,7 +193,7 @@ class FieldsImportTests(unittest.TestCase):
         def controller(path, body=None, method=None, timeout=None):
             if path == '/config':
                 return {'routing': {'strategy': 'round-robin'}}
-            if path == '/auth-files/fields' and body['name'] == 'second.json':
+            if path == '/credentials/fields' and body['name'] == 'second.json':
                 self.gateway.other_rows[0]['priority'] = body['priority']
                 return {}
             return self.gateway.call(path, body, method)
@@ -264,7 +264,7 @@ class FieldsImportTests(unittest.TestCase):
         state = app.GatewayState(Mock(), Mock(), Mock())
         self.addCleanup(state.signins.close)
         def quota(record, call, **kwargs):
-            call('/api-call', {'url': 'https://chatgpt.com/backend-api/wham/usage'})
+            call('/requests/api-call', {'url': 'https://chatgpt.com/backend-api/wham/usage'})
             if record['auth_index'] == 'account-b':
                 self.gateway.row['id_token']['plan_type'] = 'free'
             return {'id': record['auth_index'], 'active': True, 'availability': {'state': 'ready'}}

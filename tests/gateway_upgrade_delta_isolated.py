@@ -142,7 +142,7 @@ def run_879(lab, raw):
     other_key = 'isolated-upgrade-other-client'
     cfg['access']['api-keys'].append(other_key)
     lab.request('/v8/management/config', cfg, base.MANAGEMENT_KEY, 'PATCH')
-    base.wait_for(lambda: other_key in lab.management('/config')['api-keys'])
+    base.wait_for(lambda: lab.request('/v1/models', None, other_key))
     url = f'ws://127.0.0.1:{lab.port}/v1/tunnel'
     def tunnel(query, key):
         return connect(url + query, additional_headers={'Authorization': 'Bearer ' + key},

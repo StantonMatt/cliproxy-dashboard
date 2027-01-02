@@ -504,7 +504,7 @@ class WriterTests(unittest.TestCase):
 class EchoTests(unittest.TestCase):
     def call(self, token, deliver=True, before=None):
         def call(path, body=None, method=None, timeout=None):
-            self.assertEqual((path, method, body['proxy_url']), ('/api-call', 'POST', 'direct'))
+            self.assertEqual((path, method, body['proxy_url']), ('/requests/api-call', 'POST', 'direct'))
             if before:
                 before(body['url'])
             url = body['url'] if deliver else body['url'] + 'x'
@@ -639,7 +639,7 @@ class ConvergenceTests(unittest.TestCase):
         return view
 
     def device_calls(self, since=0):
-        return [c for c in self.gateway.calls[since:] if c[0] == '/api-call'
+        return [c for c in self.gateway.calls[since:] if c[0] == '/requests/api-call'
                 and c[1]['url'].startswith('https://auth.openai.com')]
 
     def test_runtime_matches_immediately_then_enables(self):

@@ -281,7 +281,7 @@ class UpgradeDecisionTests(unittest.TestCase):
                         install=Mock(return_value=opt / '8.1.21/cli-proxy-api'), check_version_output=Mock(),
                         watcher=Mock(), baseline=Mock(return_value=before), backup=backup,
                         restart=Mock(), smoke=Mock(side_effect=smoke), notify=notify, prune=prune,
-                        validate=Mock(return_value={'moves': 'failed claude in-place TTL change releases pin'}),
+                        validate=Mock(return_value={'moves': 'failed claude move releases pin'}),
                         tested_by_dashboard=Mock(return_value={'signin': True, 'moves': False})).items():
                     stack.enter_context(patch.object(upgrade, name, value))
                 handler = signal.signal(signal.SIGTERM, upgrade.terminated)
@@ -301,7 +301,7 @@ class UpgradeDecisionTests(unittest.TestCase):
                     upgrade.validate.assert_called_once_with('8.1.21', opt / '8.1.21/cli-proxy-api')
                     self.assertTrue(notify.call_args.args[4].endswith(
                         'smoke test passed · dashboard moves off until validated '
-                        '(moves check failed claude in-place TTL change releases pin)'))
+                        '(moves check failed claude move releases pin)'))
                 else:
                     self.assertNotIn('rejected', state)
                     notify.assert_not_called()
@@ -309,7 +309,7 @@ class UpgradeDecisionTests(unittest.TestCase):
 
     def test_validate_records_passes_and_reports_failures(self):
         signin_pass = '{"gateway": {"version": "8.1.29"}, "idle_pro_to_free": {"passed": 1, "failed": 0}, "ok": true}'
-        moves_pass = 'PASS codex in-place TTL change releases pin\nPASS claude in-place TTL change releases pin\n'
+        moves_pass = 'PASS codex move releases pin\nPASS claude move releases pin\n'
         result = lambda code, out: subprocess.CompletedProcess([], code, out, '')
         for case, existing, outputs, failures, recorded in (
                 ('both pass', None, (result(0, signin_pass), result(0, moves_pass)), {},
@@ -319,8 +319,8 @@ class UpgradeDecisionTests(unittest.TestCase):
                 ('sign-in check fails', None, (result(1, signin_pass.replace('"failed": 0', '"failed": 2')),
                  result(0, moves_pass)), {'signin': 'failed idle_pro_to_free'}, {'moves': ['8.1.29']}),
                 ('moves check fails', '{"signin": ["8.1.28"]}', (result(0, signin_pass),
-                 result(1, 'PASS codex in-place TTL change releases pin\nFAIL claude in-place TTL change releases pin\n')),
-                 {'moves': 'failed claude in-place TTL change releases pin'}, {'signin': ['8.1.28', '8.1.29']}),
+                 result(1, 'PASS codex move releases pin\nFAIL claude move releases pin\n')),
+                 {'moves': 'failed claude move releases pin'}, {'signin': ['8.1.28', '8.1.29']}),
                 ('harness crashes', None, (subprocess.TimeoutExpired('systemd-run', 360), result(0, moves_pass)),
                  {'signin': 'crashed (TimeoutExpired)'}, {'moves': ['8.1.29']}),
                 ('already recorded', '{"signin": ["8.1.29"], "moves": ["8.1.29"]}', (), {},

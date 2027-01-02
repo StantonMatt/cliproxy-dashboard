@@ -558,11 +558,11 @@ class WiringTests(unittest.TestCase):
                     writes = []
 
                     def call(path, body=None, method=None):
-                        if path == '/auth-files':
+                        if path == '/credentials':
                             return {'files': copy.deepcopy(rows)}
                         if path == '/config':
                             return {'routing': {'strategy': 'round-robin'}}
-                        self.assertEqual((path, method), ('/auth-files/fields', 'PATCH'))
+                        self.assertEqual((path, method), ('/credentials/fields', 'PATCH'))
                         writes.append(body.copy())
                         next(row for row in rows if row['name'] == body['name'])['priority'] = body['priority']
                         return {}
@@ -584,9 +584,9 @@ class WiringTests(unittest.TestCase):
         state = server.GatewayState(resets=Mock(), notices=Mock(), fast_modes=Mock())
         state.data.update(usage_accounts=observations)
         def call(path, body=None, method=None, **kwargs):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return {'files': copy.deepcopy(rows)}
-            self.assertEqual((path, method), ('/auth-files/status', 'PATCH'))
+            self.assertEqual((path, method), ('/credentials/status', 'PATCH'))
             next(row for row in rows if row['name'] == body['name'])['disabled'] = body['disabled']
             return {}
         with tempfile.TemporaryDirectory() as directory, \
@@ -607,11 +607,11 @@ class WiringTests(unittest.TestCase):
         state.access.reconcile = Mock(return_value=[])
         calls = []
         def call(path, body=None, **kw):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return {'files': rows}
             if path == '/config':
                 return {'routing': {}}
-            self.assertEqual(path, '/api-call')
+            self.assertEqual(path, '/requests/api-call')
             if body['url'].endswith('/profile'):
                 return dict(status_code=200, body={})
             calls.append(body)
@@ -644,11 +644,11 @@ class WiringTests(unittest.TestCase):
         state.usage_cache = usage.UsageCache(wall_clock=lambda: NOW, jitter=lambda: 0)
         calls = []
         def call(path, body=None, **kw):
-            if path == '/auth-files':
+            if path == '/credentials':
                 return {'files': rows}
             if path == '/config':
                 return {'routing': {}}
-            self.assertEqual(path, '/api-call')
+            self.assertEqual(path, '/requests/api-call')
             if body['url'].endswith('/profile'):
                 return dict(status_code=200, body={})
             calls.append(body['auth_index'])

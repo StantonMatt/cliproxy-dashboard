@@ -16,7 +16,7 @@ from fast_mode_fixture import build_state, app
 
 def build(directory):
     state=build_state(directory)
-    records=app.api('/auth-files')['files']
+    records=app.api('/credentials')['files']
     state.data['accounts'][:]=state.data['accounts'][:2]
     records[:]=records[:2]
     state.credit_spending=app.account_access.CreditSpending(directory/'credit-spending-controls.json')

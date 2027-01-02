@@ -182,7 +182,7 @@ class Scratch:
         deadline = time.time() + 30
         while time.time() < deadline:
             try:
-                if any(r.get('name') == NAME for r in mgmt('/auth-files').get('files', [])):
+                if any(r.get('name') == NAME for r in mgmt('/credentials').get('files', [])):
                     return
             except (OSError, ValueError):
                 pass
@@ -203,7 +203,7 @@ class Scratch:
 
 
 def mgmt(path, body=None, method=None, timeout=60):
-    request = Request('http://127.0.0.1:%d/v0/management%s' % (PORT, path),
+    request = Request('http://127.0.0.1:%d/v8/management%s' % (PORT, path),
                       data=json.dumps(body).encode() if body is not None else None, method=method,
                       headers={'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json'})
     with urlopen(request, timeout=timeout) as response:
@@ -224,7 +224,7 @@ class Harness:
         raise RuntimeError('Device sign-in is not part of the integration check')
 
     def row(self):
-        rows = [r for r in mgmt('/auth-files')['files'] if r.get('name') == NAME]
+        rows = [r for r in mgmt('/credentials')['files'] if r.get('name') == NAME]
         assert len(rows) == 1, rows
         return rows[0]
 
@@ -232,7 +232,7 @@ class Harness:
         return json.loads(self.path.read_text())
 
     def runtime(self):
-        """Tag of the gateway's in-memory access token, through /api-call to a loopback echo."""
+        """Tag of the gateway's in-memory access token, through /requests/api-call to a loopback echo."""
         seen = []
 
         class Echo(BaseHTTPRequestHandler):
@@ -249,7 +249,7 @@ class Harness:
         server.timeout = 10
         thread.start()
         try:
-            mgmt('/api-call', {'auth_index': self.row()['auth_index'], 'method': 'GET', 'proxy_url': 'direct',
+            mgmt('/requests/api-call', {'auth_index': self.row()['auth_index'], 'method': 'GET', 'proxy_url': 'direct',
                                'url': 'http://127.0.0.1:%d/echo' % server.server_address[1],
                                'header': {'Authorization': 'Bearer $TOKEN$'}}, method='POST')
         finally:
@@ -282,7 +282,7 @@ class Harness:
     def refresh(self, out=None):
         started = time.time()
         try:
-            mgmt('/auth-files/refresh', {'name': NAME}, method='POST')
+            mgmt('/credentials/refresh', {'name': NAME}, method='POST')
             status = 'ok'
         except HTTPError as error:
             status = error.code
@@ -308,7 +308,7 @@ def scenarios(h, args, results):
 
     # Control: the pre-fix import (fields PATCH only). On 8.0.30 it returns 200 and changes nothing.
     old = tokens('PATCHONLY', 'free')
-    mgmt('/auth-files/fields', dict({k: old[k] for k in ('access_token', 'refresh_token', 'id_token')},
+    mgmt('/credentials/fields', dict({k: old[k] for k in ('access_token', 'refresh_token', 'id_token')},
                                     name=NAME, plan_type='free'), method='PATCH')
     results['patch_only_control'] = {'disk_changed': h.disk()['refresh_token'] == old['refresh_token'],
                                      'runtime_changed': h.runtime() == 'PATCHONLY'}
@@ -353,17 +353,17 @@ def scenarios(h, args, results):
                'disk': tag(disk['access_token']), 'runtime': h.runtime()})
 
     # Replacement, then the enable PATCH and a priority PATCH at once: tokens stay new.
-    mgmt('/auth-files/status', {'name': NAME, 'disabled': True}, method='PATCH')
+    mgmt('/credentials/status', {'name': NAME, 'disabled': True}, method='PATCH')
     new = tokens('ENABLE1')
     outcome = h.replace(new, enable=True)
-    mgmt('/auth-files/fields', {'name': NAME, 'priority': 3}, method='PATCH')
-    mgmt('/auth-files/status', {'name': NAME, 'disabled': False}, method='PATCH')
+    mgmt('/credentials/fields', {'name': NAME, 'priority': 3}, method='PATCH')
+    mgmt('/credentials/status', {'name': NAME, 'disabled': False}, method='PATCH')
     row, disk = h.row(), h.disk()
     check(results, 'replace_then_priority_and_enable_patches', outcome == dict(outcome, kind='signed_in', enabled=True)
           and disk['refresh_token'] == new['refresh_token'] and h.runtime() == 'ENABLE1'
           and row['priority'] == 3 and row['disabled'] is False and disk['disabled'] is False,
           {'outcome': outcome, 'runtime': h.runtime(), 'priority': row.get('priority')})
-    mgmt('/auth-files/fields', {'name': NAME, 'priority': 7}, method='PATCH')
+    mgmt('/credentials/fields', {'name': NAME, 'priority': 7}, method='PATCH')
 
     # Randomized timing against refreshes and routing PATCHes.
     kinds = {}
@@ -380,7 +380,7 @@ def scenarios(h, args, results):
             threads.append(h.later(random.uniform(0, 0.3), h.refresh))
         if mode in ('priority', 'refresh_and_priority'):
             threads.append(h.later(random.uniform(0, 0.3), lambda: mgmt(
-                '/auth-files/fields', {'name': NAME, 'priority': random.randint(0, 9)}, method='PATCH')))
+                '/credentials/fields', {'name': NAME, 'priority': random.randint(0, 9)}, method='PATCH')))
         outcome = h.replace(new)
         for thread in threads:
             thread.join(30)

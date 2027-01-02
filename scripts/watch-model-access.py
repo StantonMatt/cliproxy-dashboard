@@ -167,8 +167,8 @@ def request_json(url, headers, body=None, timeout=30):
     return json.loads(raw)
 
 
-def management(path, body=None, prefix='/v0/management', timeout=30):
-    return request_json('http://127.0.0.1:8317' + prefix + path,
+def management(path, body=None, timeout=30):
+    return request_json('http://127.0.0.1:8317/v8/management' + path,
                         {'Authorization': 'Bearer ' + MANAGEMENT_KEY.read_text().strip(),
                          'Content-Type': 'application/json', 'Connection': 'close'}, body, timeout)
 
@@ -223,7 +223,7 @@ def needs_pause_catalog(email, identity, plan):
 
 
 def fetch_accounts(cache, version):
-    files = [file for file in management('/auth-files').get('files', [])
+    files = [file for file in management('/credentials').get('files', [])
              if file.get('type') == 'codex']
     if not any(not f.get('disabled') for f in files):
         raise ValueError('No enabled Codex accounts')
@@ -263,7 +263,7 @@ def fetch_accounts(cache, version):
                 headers['Chatgpt-Account-Id'] = account_id
             if previous.get('etag'):
                 headers['If-None-Match'] = previous['etag']
-            response = management('/api-call', {
+            response = management('/requests/api-call', {
                 'auth_index': file['auth_index'], 'method': 'GET',
                 'url': 'https://chatgpt.com/backend-api/codex/models?client_version=' + version,
                 'header': headers})
@@ -499,13 +499,13 @@ def fetch_claude_models():
     """Anthropic's model list (newest first) from the first enabled Claude account; the last good list on failure."""
     cached = STATE / 'claude-models.json'
     try:
-        files = [file for file in management('/auth-files').get('files', [])
+        files = [file for file in management('/credentials').get('files', [])
                  if file.get('type') == 'claude' and not file.get('disabled')]
     except Exception:
         files = []
     for file in files:
         try:
-            response = management('/api-call', {
+            response = management('/requests/api-call', {
                 'auth_index': file['auth_index'], 'method': 'GET',
                 'url': 'https://api.anthropic.com/v1/models?limit=100',
                 'header': {'Authorization': 'Bearer $TOKEN$', 'anthropic-version': '2023-06-01',
@@ -584,7 +584,7 @@ def fetch_upstream(name, etags):
 def refresh_router_catalogs():
     """Ask the gateway to reread both overlay files and confirm it accepted them."""
     try:
-        result = management('/routing/model-definitions/refresh', {}, prefix='/v8/management', timeout=90)
+        result = management('/routing/model-definitions/refresh', {}, timeout=90)
     except HTTPError as error:
         # 502 still carries per-catalog statuses; an unrelated devin-catalog failure is not ours.
         result = json.loads(error.read(MAX_BYTES))

@@ -45,9 +45,10 @@ import server
 server.MOVE_REQUEST_DIR = requests
 server.MOVE_RESULT = lab / 'runtime' / 'result.json'
 server.MOVE_HELPER = lab / 'helper' / 'move-conversations.py'
-def call(path, timeout=None):
+def call(path, timeout=None, method=None):
+    if path != '/config':
+        return {'files': [{'auth_index': 'synthetic'}]}
     # The same response type as the dashboard's api(), carrying a build the move gate accepts.
-    assert path == '/config'
     text = (lab / 'etc' / 'config.yaml').read_text()
     ttl = re.search(r'session-affinity-ttl: *"?([0-9hms]+)"?', text).group(1)
     return server.signin.ManagementResponse({'routing': {'session-affinity-ttl': ttl}}, server.MOVE_TESTED_GATEWAYS[0])

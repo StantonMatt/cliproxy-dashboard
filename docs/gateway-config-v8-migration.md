@@ -19,7 +19,7 @@ migration record below was the value preserved at that time.
 Migration is a separate, deliberate maintenance change. Upgrading the executable
 to 8.0.7 can retain a legacy flat config. An authenticated GET does not migrate
 the file; a successful native `PATCH /v8/management/config` does. Legacy
-`/v0/management` reads continue to work after migration. The procedure below is
+`/v0/management` reads continue to work after migration on gateways before 8.2, which removed them. The procedure below is
 for repeating the migration from a legacy file.
 
 ## Performed 2026-10-01
