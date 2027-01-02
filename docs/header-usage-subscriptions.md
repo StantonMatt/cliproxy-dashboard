@@ -83,7 +83,8 @@ owns the regular reads. Accounts with traffic stay current from headers and need
 no extra read. A failed extra read keeps the
 last reading and its status and leaves the ordinary schedule alone, except that
 a 401 asks for a sign-in; the next extra read then waits one hour, doubling up
-to a day. These reads do not bring a profile read with them.
+to a day. These reads do not bring a profile read with them; an account whose plan has
+ended gets its own profile read on the same terms, to notice a renewal.
 
 For Claude, a due event reads OAuth profile before usage. Profile and usage have
 separate endpoint budgets; a blocked or failed profile does not prevent an

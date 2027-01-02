@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import usage_adapters
 import claude_warnings
+import routing_policy
 
 
 OPS = Path('/var/lib/personal-codex-router-ops')
@@ -521,7 +522,7 @@ def usage_health(probe, now):
 
 
 def claude_health(account, runtime, watched, now):
-    """A required sign-in or a confirmed empty primary allowance; else None.
+    """A required sign-in, an ended subscription or a confirmed empty primary allowance; else None.
 
     An empty allowance is "limited", not "unavailable": the router moves to another
     account, so only a provider with no usable account needs attention. Model-only
@@ -532,6 +533,8 @@ def claude_health(account, runtime, watched, now):
     if any(row.get('auth_state') == 'sign_in_required' or row.get('status') in ('expired_token', 'missing_token')
            for row in (account, gateway)):
         return 'sign_in_required'
+    if routing_policy.claude_plan_ended(account):
+        return 'unavailable'
     if any(w.get('kind') in claude_warnings.PRIMARY and claude_warnings.left(w) == 0
            and usage_adapters.window_fresh(w, observed.get('checked_at'), now, primary=True)
            for w in observed.get('windows', [])):
@@ -675,7 +678,15 @@ def candidates(gateway, now, usage=None, release=None, upgrade=None):
         if not a.get('disabled') and claude_health(a, runtime, (), now) == 'sign_in_required':
             result[CLAUDE_SIGNIN + a['key']] = {'email': email, 'kind': 'sign_in',
                                                 'message': 'Claude needs a new sign-in'}
-        result.update(renewal_candidate(a['key'], email, a.get('billing'), today, 'Claude renews '))
+        plan = a.get('subscription') or {}
+        due = plan.get('current') is True and plan.get('state') == 'payment_due'
+        if not a.get('disabled') and (due or routing_policy.claude_plan_ended(a)):
+            # One notice per state a month: a dashboard restart briefly forgets the reading.
+            result[f'plan:{a["key"]}:{"due" if due else "ended"}:{today:%Y-%m}'] = {
+                'email': email, 'kind': 'subscription',
+                'message': 'Claude payment is due' if due else 'Claude has no active subscription'}
+        if not routing_policy.claude_plan_ended(a):
+            result.update(renewal_candidate(a['key'], email, a.get('billing'), today, 'Claude renews '))
     return result
 
 

@@ -392,6 +392,18 @@ class ClaudeRoutingTests(unittest.TestCase):
             self.assertEqual(self.reconcile({'mode': 'preferred-account', 'preferred_email': A}, data)['preferred_email'], B)
             self.rows[2]['disabled'] = False
 
+    def test_ended_subscription_fails_over_only_on_a_current_reported_status(self):
+        ended = {'current': True, 'entitled': False, 'subscription_status': 'canceled'}
+        for change, winner in (({}, B), ({'current': False}, A), ({'subscription_status': None}, A),
+                               ({'subscription_status': 'past_due', 'entitled': True}, A)):
+            data = overview()
+            # The gateway's own record knows nothing about the plan and still reads active.
+            data['gateway']['claude_accounts'] = app.claude_routing_projection(self.rows, p.stamp(NOW))
+            data['gateway']['claude_accounts'][0]['subscription'] = ended | change
+            with self.subTest(change=change):
+                plan = self.reconcile({'mode': 'preferred-account', 'preferred_email': A}, data)
+                self.assertEqual(plan['preferred_email'], winner)
+
     def test_account_with_only_a_model_allowance_spent_still_routes(self):
         data = overview()
         data['watch_accounts'][0]['windows'].append(

@@ -935,6 +935,24 @@ class SubscriptionTests(unittest.TestCase):
         self.assertNotIn('invoice', json.dumps(view))
         self.assertNotIn('subscription_created_at', json.dumps(view))
 
+    def test_ended_plan_is_read_again_every_thirty_minutes_until_renewed(self):
+        row = file()
+        ended = profile(status='canceled')
+        ended['account'].update(has_claude_pro=False, has_claude_max=False)
+        self.call.return_value['body'] = ended
+        def read(seconds):
+            self.now += seconds
+            self.profiles.fetch(row, self.call, self.usage)
+            return self.call.call_count, self.profiles.view(row)['current'], self.profiles.view(row)['entitled']
+        self.assertEqual(read(0), (1, True, False))
+        self.assertEqual(read(1799), (1, True, False))
+        # A failed extra read keeps the ended reading.
+        self.call.return_value = dict(status_code=500)
+        self.assertEqual(read(1), (2, True, False))
+        self.call.return_value = dict(status_code=200, body=profile())
+        self.assertEqual(read(3600), (3, True, True))
+        self.assertEqual(read(3600), (3, True, True))
+
     def test_manual_profile_and_usage_rate_limits_are_independent(self):
         row = file()
         self.profiles.fetch(row, self.call, self.usage, manual=True)

@@ -1617,6 +1617,7 @@ class GatewayState:
             account['subscription'] = self.profiles.view(file)
             account['billing'] = subscriptions.inferred_renewal(
                 subscriptions.billing_view(file, records), account['subscription'])
+            account['runtime_available'] = routing_policy.claude_runtime_available(account)
         watched = watch_accounts() if result.get('claude_accounts') else []
         for account in result.get('claude_accounts', []):
             observed = usage_adapters.claude_observation(account, result['claude_accounts'], watched)

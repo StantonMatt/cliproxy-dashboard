@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 
+import routing_policy
 import usage_adapters as usage
 
 PROFILE = 'https://api.anthropic.com/api/oauth/profile'
@@ -68,6 +69,9 @@ class Profiles:
         usage_view = usage_cache.cached(file) or {}
         # A model block returning after a retry must not start a profile read either.
         self.cache.model_retries = usage_cache.model_retries
+        if routing_policy.claude_plan_ended({'subscription': self.view(file)}):
+            # Without traffic, only another profile read shows that the plan was renewed.
+            self.cache.check_idle(file)
         # Claude reads its profile and usage as one event.
         event_due = usage_cache.event_due(file)
         request = dict(auth_index=file['auth_index'], method='GET', url=PROFILE,

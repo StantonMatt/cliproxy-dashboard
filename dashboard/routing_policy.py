@@ -191,9 +191,17 @@ def ineligible_reason(account):
     return None
 
 
+def claude_plan_ended(runtime):
+    """A current profile reading reports a subscription status that no longer lets the account serve.
+
+    An unreported status proves nothing, and a late payment can still be entitled."""
+    plan = runtime.get('subscription') or {}
+    return bool(plan.get('current') is True and plan.get('entitled') is False and plan.get('subscription_status'))
+
+
 def claude_runtime_available(runtime):
     """Use the same availability check for raw records and public projections."""
-    return (runtime.get('runtime_available') is not False
+    return (runtime.get('runtime_available') is not False and not claude_plan_ended(runtime)
             and runtime.get('unavailable') is not True and runtime.get('status') != 'error')
 
 
@@ -910,8 +918,11 @@ def reconcile(overview, selected=None, call=request, state_dir=None, provider='c
             # be rebound before gateway/watch precedence selects an observation.
             # A draining account is never chosen; it is planned below every other account.
             draining = drains(state_dir, rows)
+            plans = {(a.get('key'), a.get('auth_index')): a.get('subscription')
+                     for a in gateway.get('claude_accounts', [])}
             claude_accounts = usage_adapters.bind_claude_usage(
-                [dict(row, disabled=True) if row['email'] in draining else dict(row) for row in rows.values()],
+                [dict(row, subscription=plans.get((row.get('name'), row.get('auth_index'))),
+                      **({'disabled': True} if row['email'] in draining else {})) for row in rows.values()],
                 gateway.get('usage_accounts', []))
             overview = {**overview, 'gateway': {**gateway, 'claude_accounts': claude_accounts}}
         winners = [e for e in emails if rows[e].get('priority') == 100]

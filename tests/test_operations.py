@@ -562,6 +562,31 @@ class OperationsTests(unittest.TestCase):
         store.update(self.gateway, self.now + 50)
         self.assertEqual(signins(), [])
 
+    def test_claude_ended_subscription_is_unavailable_and_notified_until_it_returns(self):
+        plan = {'current': True, 'entitled': False, 'subscription_status': 'canceled', 'state': 'ended'}
+        claude = {'key': 'c.json', 'auth_index': 'c', 'email': 'c@example.test', 'subscription': plan,
+                  'billing': {'renewal_date': '2026-10-08', 'confirmed': True}}
+        self.account['billing'] = {}
+        self.gateway.update(claude_accounts=[claude], inventory=[
+            dict(type='claude', name='c.json', auth_index='c', email='c@example.test', status='active')])
+        store = ops.NoticeStore(self.path / 'notices.json', self.path)
+        def state():
+            store.update(self.gateway, self.now)
+            return (ops.health(self.gateway, self.now, self.path)['accounts'][-1]['status'],
+                    {r['message']: r['id'] for r in store.view()['items']})
+        status, ended = state()
+        self.assertEqual((status, set(ended)), ('unavailable', {'Claude has no active subscription'}))
+        plan.update(subscription_status='past_due', state='payment_due', entitled=True)
+        status, due = state()
+        self.assertEqual((status, set(due)), ('healthy', {'Claude payment is due', 'Claude renews today'}))
+        # A separate id, or the desktop would not deliver the second one.
+        self.assertFalse(set(due.values()) & set(ended.values()))
+        plan.update(subscription_status='active', state='ok')
+        self.assertEqual(set(state()[1]), {'Claude renews today'})
+        plan.update(subscription_status='canceled', state='ended', entitled=False)
+        claude['disabled'] = True
+        self.assertEqual(state()[1], {})
+
     def test_free_notice_is_independent_of_signin_and_disabled_preference(self):
         self.account.update(billing={}, auth_state='sign_in_required', windows=[],
                             access_identity='a' * 64, plan_type='free', disabled=False)
